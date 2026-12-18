@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#0F6E50", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0F6E50", colorScheme: "only light", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
