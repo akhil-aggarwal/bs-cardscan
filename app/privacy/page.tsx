@@ -31,6 +31,7 @@ export default function PrivacyPage() {
         <li><b>Details you add:</b> your company name, WhatsApp message templates, exhibitions you create, and catalogue files you upload to send to contacts.</li>
         <li><b>Usage:</b> how many cards you save and how many cards are read each day, used to run the test limits.</li>
         <li><b>App errors:</b> short error reports (what failed and when, app version, device type). These never contain card details.</li>
+          <li><b>Device details:</b> your phone make and model, operating system and browser versions, screen size, memory and network type, used only to find and fix compatibility problems. No location, contacts, phone number or device ID is collected.</li>
         <li><b>Feedback:</b> anything you send from the Feedback page, including an optional screenshot and your last few app errors.</li>
       </ul>
 

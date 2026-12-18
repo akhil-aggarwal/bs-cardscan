@@ -12,8 +12,9 @@ import {
 import { fmtDay } from "@/lib/leads";
 import { logError } from "@/lib/log";
 import { APP_VERSION } from "@/lib/version";
+import { deviceLines, type DeviceInfo } from "@/lib/device";
 
-type LogEntry = { at: number; where: string; message: string; extra?: string; online?: boolean; version?: string };
+type LogEntry = { at: number; where: string; message: string; extra?: string; online?: boolean; version?: string; deviceSummary?: string };
 type Stats = { cards: number; photos: number; aiCards: number; corrected: number; fields: Record<string, number>; at: number };
 type Friend = {
   email: string;
@@ -24,7 +25,7 @@ type Friend = {
   errors7: number;
   stats: Stats | null;
 };
-type Fb = { id: string; uid: string; email: string; name: string; type: string; message: string; screenshot?: string; at: number; status: string; reply: string; version?: string; recentErrors?: string[] };
+type Fb = { id: string; uid: string; email: string; name: string; type: string; message: string; screenshot?: string; at: number; status: string; reply: string; version?: string; recentErrors?: string[]; deviceInfo?: Partial<DeviceInfo> | null };
 
 const when = (ts: number) => (ts ? new Date(ts).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 const ago = (ts: number) => {
@@ -350,7 +351,7 @@ function FriendRow({ f, today, avgKb, selected, onOpen, onSave, onRemove }: {
         {dirty && <button className="btn sm pri" onClick={() => onSave({ cardLimit: limitV, dailyCap: capV }, "Limits saved.")}>Save</button>}
       </td>
       <td>{f.photos}<div className="m">≈{mb(f.photos * avgKb)}</div></td>
-      <td>{f.profile ? ago(f.profile.lastSeen) : "—"}{f.profile?.version && <div className="m">v{f.profile.version}</div>}</td>
+      <td>{f.profile ? ago(f.profile.lastSeen) : "—"}{f.profile?.version && <div className="m">v{f.profile.version}</div>}{f.profile?.device?.summary && <div className="m">{f.profile.device.summary}</div>}</td>
       <td>{f.stats?.aiCards ? `${100 - pct(f.stats.corrected, f.stats.aiCards)}%` : "—"}</td>
       <td className={f.errors7 ? "warnc" : ""}>{f.errors7}</td>
       <td>
@@ -391,9 +392,13 @@ function FriendDetail({ f, fb, onClose }: { f: Friend; fb: Fb[]; onClose: () => 
         <div className="akpi"><span className="lbl">Most corrected fields</span><span className="m">{Object.entries(st?.fields || {}).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, v]) => `${k} (${v})`).join(", ") || "—"}</span></div>
       </div>
       <div className="panel">
+        <h3>Their phone</h3>
+        {f.profile?.device ? deviceLines(f.profile.device).map((l, i) => <p key={i} className={i ? "m" : ""} style={{ margin: "4px 0" }}>{l}</p>) : <p className="m">Not known yet — shows after they next open the app.</p>}
+      </div>
+      <div className="panel">
         <h3>App errors on their phone</h3>
         {!logs.length ? <p className="m">No errors recorded.</p> : (
-          <ul className="log scroll">{logs.map((e, i) => <li key={i}><span className="m">{when(e.at)} · {e.where}{e.online === false ? " · offline" : ""} · v{e.version || "?"}</span><div>{e.message}</div>{e.extra && <div className="m">{e.extra}</div>}</li>)}</ul>
+          <ul className="log scroll">{logs.map((e, i) => <li key={i}><span className="m">{when(e.at)} · {e.where}{e.online === false ? " · offline" : ""} · v{e.version || "?"}{e.deviceSummary ? ` · ${e.deviceSummary}` : ""}</span><div>{e.message}</div>{e.extra && <div className="m">{e.extra}</div>}</li>)}</ul>
         )}
       </div>
       {fb.length > 0 && <p className="m">{fb.length} feedback message{fb.length > 1 ? "s" : ""} from them — see the inbox below.</p>}
@@ -423,6 +428,7 @@ function FeedbackInbox({ fb, setFb }: { fb: Fb[]; setFb: (f: Fb[]) => void }) {
           {list.map((f) => (
             <li key={f.id} className={"fbitem " + f.status}>
               <span className="m">{when(f.at)} · <b>{f.name || f.email}</b> · {f.type} · v{f.version || "?"}</span>
+              {f.deviceInfo?.summary && <span className="m" style={{ display: "block" }}>📱 {deviceLines(f.deviceInfo).join(" · ")}</span>}
               <div className="fbmsg">{f.message}</div>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {f.screenshot && <a href={f.screenshot} target="_blank" rel="noopener noreferrer"><img src={f.screenshot} alt="Screenshot" className="shot" /></a>}
@@ -493,11 +499,11 @@ function Exports({ friends, fb, history }: { friends: Friend[]; fb: Fb[]; histor
     setBusy(false);
   }
   function csv() {
-    const head = ["Friend", "Email", "Status", "Joined", "Last active", "Cards", "Card limit", "Daily cap", "Full photos", "AI-read cards", "Cards corrected", "AI right %", "Errors (7 days)"];
+    const head = ["Friend", "Email", "Status", "Joined", "Last active", "Cards", "Card limit", "Daily cap", "Full photos", "AI-read cards", "Cards corrected", "AI right %", "Errors (7 days)", "Phone", "Screen"];
     const rows = friends.map((f) => [
       f.profile?.name || f.invite.name, f.email, f.invite.status, f.profile ? fmtDay(f.profile.joinedAt) : "not joined", f.profile ? fmtDay(f.profile.lastSeen) : "",
       String(f.cards), String(f.invite.cardLimit), String(f.invite.dailyCap), String(f.photos),
-      String(f.stats?.aiCards || 0), String(f.stats?.corrected || 0), f.stats?.aiCards ? String(100 - pct(f.stats.corrected, f.stats.aiCards)) : "", String(f.errors7),
+      String(f.stats?.aiCards || 0), String(f.stats?.corrected || 0), f.stats?.aiCards ? String(100 - pct(f.stats.corrected, f.stats.aiCards)) : "", String(f.errors7), f.profile?.device?.summary || "", f.profile?.device?.screen || "",
     ]);
     const q = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
     file(`card-scanner-friends-summary-${stamp}.csv`, "\ufeff" + [head, ...rows].map((r) => r.map(q).join(",")).join("\r\n"), "text/csv;charset=utf-8");

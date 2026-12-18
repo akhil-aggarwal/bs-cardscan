@@ -40,7 +40,7 @@ async function call(model: string, key: string, parts: unknown[], thinking: bool
 
 export async function geminiJson(parts: unknown[]): Promise<GeminiResult> {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return { ok: false, status: 500, code: "config", error: "GEMINI_API_KEY is not set in Vercel.", detail: "" };
+  if (!key) return { ok: false, status: 500, code: "config", error: "Card reading isn't set up right now. Please tell Akhil, or type the card in.", detail: "GEMINI_API_KEY is not set in Vercel." };
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   let res: Response;
   try {
@@ -53,7 +53,7 @@ export async function geminiJson(parts: unknown[]): Promise<GeminiResult> {
     const aborted = (e as Error)?.name === "AbortError";
     return {
       ok: false, status: aborted ? 504 : 502, code: aborted ? "timeout" : "upstream",
-      error: aborted ? "Gemini took too long. The card will be tried again." : "Could not reach Gemini. Will try again.",
+      error: aborted ? "Reading took too long. The card will be tried again." : "Couldn't reach the card reader. Will try again.",
       detail: String(e).slice(0, 300),
     };
   }
@@ -64,13 +64,13 @@ export async function geminiJson(parts: unknown[]): Promise<GeminiResult> {
     if (res.status === 429) {
       const daily = /per ?day|PerDay|requests_per_day|RPD|daily/i.test(body);
       return daily
-        ? { ok: false, status: 429, code: "daily_limit", error: "Gemini's free daily limit is used up. Cards wait and continue after it resets.", detail }
+        ? { ok: false, status: 429, code: "daily_limit", error: "Today's free card reading is used up. Cards wait and continue after it resets.", detail }
         : { ok: false, status: 429, code: "minute_limit", error: "Too many cards this minute — continuing shortly.", detail };
     }
     if ([400, 401, 403, 404].includes(res.status)) {
-      return { ok: false, status: 502, code: "config", error: "Gemini rejected the request — check GEMINI_API_KEY and GEMINI_MODEL in Vercel.", detail };
+      return { ok: false, status: 502, code: "config", error: "Card reading isn't working right now. Please tell Akhil, or type the card in.", detail };
     }
-    return { ok: false, status: 502, code: "upstream", error: "Gemini had a temporary problem. Will try again.", detail };
+    return { ok: false, status: 502, code: "upstream", error: "The card reader had a temporary problem. Will try again.", detail };
   }
   const data = await res.json().catch(() => null);
   const text: string = (data?.candidates?.[0]?.content?.parts || [])
@@ -81,6 +81,6 @@ export async function geminiJson(parts: unknown[]): Promise<GeminiResult> {
     const start = text.indexOf("{");
     return { ok: true, json: JSON.parse(text.slice(start, text.lastIndexOf("}") + 1)) };
   } catch {
-    return { ok: false, status: 422, code: "unreadable", error: "Gemini's answer could not be read.", detail: `Unparseable reply: ${text.slice(0, 300)}` };
+    return { ok: false, status: 422, code: "unreadable", error: "The card couldn't be read clearly.", detail: `Unparseable reply: ${text.slice(0, 300)}` };
   }
 }

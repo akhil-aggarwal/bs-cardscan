@@ -5,7 +5,7 @@ import { logError } from "@/lib/log";
 
 /** Settings → Card photos: keep them online, or delete them once each card is checked. */
 export default function PhotoSettings() {
-  const { settings, saveSettings, countPhotos, deleteAllPhotos } = useApp();
+  const { settings, saveSettings, countPhotos, deleteAllPhotos, owner } = useApp();
   const [count, setCount] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,9 @@ export default function PhotoSettings() {
   return (
     <section id="photos">
       <h2>Card photos</h2>
-      <p className="muted">Photos let you check what the AI read. Each card with photos uses about 300 KB of Firebase&apos;s free 1 GB (about 3,000 cards). Without photos it&apos;s about 25 KB (a small thumbnail stays), so roughly 39,000 cards.</p>
+      <p className="muted">{owner
+        ? <>Photos let you check what the AI read. Each card with photos uses about 300 KB of Firebase&apos;s free 1 GB (about 3,000 cards). Without photos it&apos;s about 25 KB (a small thumbnail stays), so roughly 39,000 cards.</>
+        : <>Photos let you check what the AI read. A small thumbnail always stays with each card.</>}</p>
       <div className="exlist">
         <label className="exrow check">
           <input type="radio" name="keepphotos" checked={settings.keepPhotos} onChange={() => void saveSettings({ ...settings, keepPhotos: true })} />
@@ -28,7 +30,7 @@ export default function PhotoSettings() {
           <span><b>Delete photos once I&apos;ve checked and saved the card</b><span className="m" style={{ display: "block" }}>Photos are used only on this phone while you check, then removed.</span></span>
         </label>
       </div>
-      <p className="status">{count === null ? "" : count === 0 ? "No photos are stored online." : `${count} card${count === 1 ? " has" : "s have"} photos stored online (about ${Math.max(1, Math.round((count * 300) / 1024))} MB).`}</p>
+      <p className="status">{count === null ? "" : count === 0 ? "No photos are saved." : `${count} card${count === 1 ? " has" : "s have"} photos saved${owner ? ` online (about ${Math.max(1, Math.round((count * 300) / 1024))} MB)` : ""}.`}</p>
       {count !== null && count > 0 && (
         <div className="row">
           {confirm ? (

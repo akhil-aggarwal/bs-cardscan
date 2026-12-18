@@ -93,7 +93,7 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
             {failed && (
               <div className="dup">
                 <b>Couldn&apos;t read this card automatically</b>
-                <p className="m">{item?.error || "Gemini couldn't make it out."} You can try again, or type the details from the photo.</p>
+                <p className="m">{item?.error || "The details couldn't be read."} You can try again, or type the details from the photo.</p>
                 <div className="acts"><button type="button" className="btn" onClick={() => { void retry(item!.id); onClose(); }}>Try reading again</button></div>
               </div>
             )}

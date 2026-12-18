@@ -62,7 +62,7 @@ export function quotaDay(ts = Date.now()): string {
 }
 
 export const CONSENT_TEXT =
-  "This is a free test version run by Akhil Aggarwal. Your cards and photos are private: the app's admin page doesn't show them to him. He only sees how many cards you've saved, how much you use the app, any app errors (no card details) and feedback you choose to send. Your data is stored on Google Firebase, in the app's database, and card photos are read by Google's Gemini AI. You can delete your cards and photos at any time in the app.";
+  "This is a free test version run by Akhil Aggarwal. Your cards and photos are private: the app's admin page doesn't show them to him. He only sees how many cards you've saved, how much you use the app, any app errors (no card details), your phone model and system versions (to fix compatibility problems) and feedback you choose to send. Your data is stored on Google Firebase, in the app's database, and card photos are read by Google's Gemini AI. You can delete your cards and photos at any time in the app.";
 
 /** Messages for the limit codes the server sends back. */
 export const LIMIT_CODES = ["paused", "card_limit", "user_daily", "friends_daily", "not_invited"] as const;

@@ -88,7 +88,7 @@ export default function SettingsPage() {
     } catch (e) {
       logError("uploading attachment", e, { type: f.type, size: f.size });
       const m = (e as Error).message || "";
-      setUpErr(m.includes("not connected") || m.includes("BLOB") ? "File storage isn't connected yet — see step 1 in the setup notes (Vercel → Storage → Blob)." : "Upload failed: " + (m || "check your internet and try again."));
+      setUpErr(m.includes("not connected") || m.includes("BLOB") ? (owner ? "File storage isn't connected yet — see step 1 in the setup notes (Vercel → Storage → Blob)." : "Uploading isn't available right now. Please try again later.") : "Upload failed: " + (m || "check your internet and try again."));
     } finally {
       setUp(null);
     }
@@ -114,7 +114,7 @@ export default function SettingsPage() {
         )}
         <section id="exhibitions">
           <h2>Exhibitions</h2>
-          <p className="muted">Every card you scan is filed under the current exhibition. Add the next one before it starts, e.g. World Mithai Namkeen Convention.</p>
+          <p className="muted">Every card you scan is filed under the current exhibition. Add the next one before it starts.</p>
           <div className="exlist">
             {settings.exhibitions.map((x) => {
               const c = exCount(x.id);
@@ -242,7 +242,7 @@ export default function SettingsPage() {
           <section><h2>Card photos</h2><p className="muted">During the test, full card photos aren&apos;t kept. A small thumbnail stays with each card.</p></section>
         )}
 
-        <ErrorLog />
+        {owner && <ErrorLog />}
 
         <section>
           <h2>Account</h2>

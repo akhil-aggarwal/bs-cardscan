@@ -9,6 +9,7 @@ import VoiceNote from "@/components/VoiceNote";
 import { compress } from "@/lib/queue";
 import { logError } from "@/lib/log";
 import { APP_VERSION } from "@/lib/version";
+import { getDeviceInfo } from "@/lib/device";
 
 type Mine = { id: string; at: number; type: string; message: string; status: string; reply: string };
 const TYPES = ["Problem", "Idea", "Other"];
@@ -36,11 +37,12 @@ export default function FeedbackPage() {
       const errs = await getDocs(query(col("logs"), orderBy("at", "desc"), limit(5)))
         .then((s) => s.docs.map((d) => { const x = d.data(); return `${new Date(x.at).toLocaleString("en-IN")} · ${x.where}: ${x.message}`; }))
         .catch(() => [] as string[]);
+      const deviceInfo = await getDeviceInfo().catch(() => null);
       await addDoc(collection(db, "feedback"), {
         uid, email: user.email || "", name: profile?.name || user.displayName || "",
         type, message: msg.trim(), screenshot: shot,
         at: Date.now(), status: "new", reply: "",
-        device: navigator.userAgent.slice(0, 200), online: navigator.onLine, version: APP_VERSION, recentErrors: errs,
+        device: navigator.userAgent.slice(0, 200), online: navigator.onLine, version: APP_VERSION, recentErrors: errs, deviceInfo,
       });
       setMsg(""); setShot("");
       setNote({ t: "Thank you — your feedback was sent." });
@@ -71,7 +73,7 @@ export default function FeedbackPage() {
           </div>
           <div className="row"><button className="btn pri" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : "Send feedback"}</button></div>
           {note.t && <p className={"status" + (note.err ? " err" : "")} role="status">{note.t}</p>}
-          <p className="m">Your name, phone model and app version are attached automatically, along with any recent app errors.</p>
+          <p className="m">Your name, phone model, system and browser versions and the app version are attached automatically, along with any recent app errors.</p>
         </section>
 
         {mine && mine.length > 0 && (

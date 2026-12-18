@@ -12,12 +12,13 @@ import MyDetailsFields from "./MyDetailsFields";
 import { logError } from "@/lib/log";
 import { clearDataOwner, col, docIn, setDataOwner } from "@/lib/paths";
 import { asControl, asInvite, asUsage, CONSENT_TEXT, DEFAULT_CONTROL, isOwner, quotaDay, type Control, type Invite, type Usage } from "@/lib/access";
+import { getDeviceInfo, type DeviceInfo } from "@/lib/device";
 import { APP_VERSION } from "@/lib/version";
 import { SplashLoader } from "./Loader";
 
 type RawDoc = { id: string; data: Record<string, unknown> };
 
-export type Profile = { uid: string; email: string; name: string; company: string; joinedAt: number; consentAt: number; lastSeen: number; version: string };
+export type Profile = { uid: string; email: string; name: string; company: string; joinedAt: number; consentAt: number; lastSeen: number; version: string; device?: Partial<DeviceInfo> };
 export type Limits = {
   cardLimit: number | null; // null = no limit (you)
   dailyCap: number | null;
@@ -138,7 +139,8 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user || owner || !profile?.consentAt || seen.current) return;
     seen.current = true;
-    setDoc(doc(db, "testers", user.uid), { lastSeen: Date.now(), version: APP_VERSION }, { merge: true }).catch(() => {});
+    void getDeviceInfo().catch(() => null).then((device) =>
+      setDoc(doc(db, "testers", user.uid), { lastSeen: Date.now(), version: APP_VERSION, ...(device ? { device } : {}) }, { merge: true }).catch(() => {}));
   }, [user, owner, profile]);
 
   useEffect(() => {
