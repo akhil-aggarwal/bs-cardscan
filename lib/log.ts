@@ -1,6 +1,6 @@
 "use client";
-import { addDoc, collection } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { addDoc } from "firebase/firestore";
+import { col, dataReady } from "@/lib/paths";
 import { APP_VERSION } from "@/lib/version";
 
 let count = 0;
@@ -10,6 +10,7 @@ export function logError(where: string, err: unknown, extra?: Record<string, unk
   const e = err as { message?: string; code?: string; name?: string } | string | undefined;
   const message = typeof e === "string" ? e : [e?.code, e?.message || e?.name].filter(Boolean).join(": ") || String(err);
   console.error(`[${where}]`, err, extra || "");
+  if (!dataReady()) return; // not signed in yet: nowhere to keep it
   if (++count > 40) return; // never flood the log from one session
   let extraText = "";
   try {
@@ -17,7 +18,7 @@ export function logError(where: string, err: unknown, extra?: Record<string, unk
   } catch {
     /* ignore */
   }
-  void addDoc(collection(db, "logs"), {
+  void addDoc(col("logs"), {
     at: Date.now(),
     where,
     message: message.slice(0, 1000),

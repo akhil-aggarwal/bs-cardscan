@@ -1,4 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { getDocRest } from "@/lib/firestoreRest";
 import { NextResponse } from "next/server";
 import { requireAllowedUser } from "@/lib/verifyToken";
 
@@ -14,11 +15,16 @@ export async function POST(request: Request) {
     const json = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async (_pathname, clientPayload) => {
-        await requireAllowedUser(clientPayload);
+      onBeforeGenerateToken: async (pathname, clientPayload) => {
+        const u = await requireAllowedUser(clientPayload);
+        // friends upload only into their own folder, and smaller files
+        if (!u.owner && !pathname.startsWith(`attachments/${u.uid}/`)) throw new Error("Not allowed here.");
+        // one attachment per account: refuse if the account's settings already list one
+        const s = await getDocRest(u.owner ? "settings/main" : `users/${u.uid}/settings/main`, clientPayload || "").catch(() => null);
+        if (Array.isArray(s?.attachments) && s.attachments.length >= 1) throw new Error("Only one attachment is allowed. Delete the current one to add a new file.");
         return {
           allowedContentTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
-          maximumSizeInBytes: 50 * 1024 * 1024,
+          maximumSizeInBytes: 25 * 1024 * 1024, // 25 MB
           addRandomSuffix: true,
         };
       },

@@ -1,25 +1,71 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only these Google / email accounts can read or write anything.
-    // Replace the email below with yours (add teammates the same way).
-    function allowed() {
+    // ── Who is who ───────────────────────────────────────────
+    // You (the owner). Keep in sync with NEXT_PUBLIC_ADMIN_EMAILS in Vercel.
+    function isOwner() {
       return request.auth != null
-        && request.auth.token.email in ['you@example.com'];
+        && request.auth.token.email in ['anumeearts@gmail.com'];
     }
-    match /leads/{id} {
-      allow read, write: if allowed();
+    function myEmail() {
+      return request.auth.token.email.lower();
     }
-    match /settings/{id} {
-      allow read, write: if allowed();
+    // A friend you invited from the Admin page
+    function invited() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/invites/$(myEmail()));
     }
-    // Card photos (kept separately so the card list stays fast)
-    match /photos/{id} {
-      allow read, write: if allowed();
+    function isSelf(uid) {
+      return request.auth != null && request.auth.uid == uid;
     }
-    // Error log (Settings → Error log)
-    match /logs/{id} {
-      allow read, write: if allowed();
+
+    // ── YOUR data – exactly as before (only you) ─────────────
+    match /leads/{id}    { allow read, write: if isOwner(); }
+    match /settings/{id} { allow read, write: if isOwner(); }
+    match /photos/{id}   { allow read, write: if isOwner(); }
+    match /logs/{id}     { allow read, write: if isOwner(); }
+
+    // ── Your controls (only you change them) ─────────────────
+    match /control/{id} {
+      allow read: if isOwner() || invited();
+      allow write: if isOwner();
+    }
+    // Daily Gemini counter (the app adds 1 per card read)
+    match /usage/{day} {
+      allow read: if isOwner() || invited();
+      allow create, update: if isOwner() || invited();
+      allow delete: if isOwner();
+    }
+    // Invites: only you add, change or remove; a friend can see their own
+    match /invites/{email} {
+      allow read: if isOwner() || (request.auth != null && myEmail() == email);
+      allow write: if isOwner();
+    }
+    // Friend profile (name, consent, last seen, card TOTALS only)
+    match /testers/{uid} {
+      allow read: if isOwner() || isSelf(uid);
+      allow create, update: if isSelf(uid) && invited();
+      allow delete: if isOwner();
+    }
+    // Each friend's own cards, photos and settings – PRIVATE to that friend.
+    // Not even the owner can read them through the app.
+    match /users/{uid}/{coll}/{id} {
+      allow read, write: if isSelf(uid) && invited() && coll != 'logs';
+    }
+    // A friend's app error log (no card details) – the owner can read it to fix problems
+    match /users/{uid}/logs/{id} {
+      allow read: if isOwner() || (isSelf(uid) && invited());
+      allow write: if isSelf(uid) && invited();
+      allow delete: if isOwner();
+    }
+    // Feedback from friends
+    match /feedback/{id} {
+      allow create: if invited()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'new';
+      allow read: if isOwner() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update, delete: if isOwner();
     }
   }
 }

@@ -15,6 +15,7 @@ export type QueueItem = {
   code: string;
   attempts: number;
   nextTryAt: number;
+  uid?: string; // who scanned it (so two people on one phone never mix cards)
 };
 
 const DB = "card-scanner";

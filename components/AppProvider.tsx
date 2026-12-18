@@ -1,23 +1,47 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import {
-  onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, type User,
+  onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, type User,
 } from "firebase/auth";
-import { collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc } from "firebase/firestore";
 import QueueProvider from "./QueueProvider";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
-import { asLead, asSettings, DEFAULT_SETTINGS, type Lead, type Settings } from "@/lib/leads";
+import { asLead, asSettings, correctedFields, DEFAULT_SETTINGS, NO_DETAILS, templatesFromMe, type Lead, type MyDetails, type Settings } from "@/lib/leads";
+import MyDetailsFields from "./MyDetailsFields";
 import { logError } from "@/lib/log";
+import { clearDataOwner, col, docIn, setDataOwner } from "@/lib/paths";
+import { asControl, asInvite, asUsage, CONSENT_TEXT, DEFAULT_CONTROL, isOwner, quotaDay, type Control, type Invite, type Usage } from "@/lib/access";
+import { APP_VERSION } from "@/lib/version";
+import { SplashLoader } from "./Loader";
 
 type RawDoc = { id: string; data: Record<string, unknown> };
 
+export type Profile = { uid: string; email: string; name: string; company: string; joinedAt: number; consentAt: number; lastSeen: number; version: string };
+export type Limits = {
+  cardLimit: number | null; // null = no limit (you)
+  dailyCap: number | null;
+  usedToday: number;
+  paused: boolean;
+  friendsLeft: number | null;
+};
+
 type Ctx = {
   user: User;
+  uid: string;
+  owner: boolean;
+  control: Control;
+  invite: Invite | null;
+  profile: Profile | null;
+  usage: Usage;
+  limits: Limits;
+  /** Full card photos are kept only if your setting allows it (and, for friends, the admin allows it). */
+  canKeepPhotos: boolean;
   leads: Lead[];
   loading: boolean;
   offline: boolean;
   settings: Settings;
-  saveLead: (id: string, data: Omit<Lead, "id">) => Promise<void>;
+  saveLead: (id: string, data: Omit<Lead, "id"> & { ai?: Record<string, string> | null }) => Promise<void>;
   patchLead: (id: string, changes: Partial<Omit<Lead, "id">>) => Promise<void>;
   deleteLead: (id: string) => Promise<void>;
   /** Card photos are kept in their own small collection so the dashboard list stays fast. */
@@ -45,7 +69,17 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const [raw, setRaw] = useState<RawDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  const pathname = usePathname();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  // access is remembered per account, so switching accounts never briefly reuses the last person's answer
+  const [accessFor, setAccessFor] = useState<{ uid: string; state: "checking" | "ok" | "denied" | "error" }>({ uid: "", state: "checking" });
+  const access = user && accessFor.uid === user.uid ? accessFor.state : "checking";
+  const [control, setControl] = useState<Control>(DEFAULT_CONTROL);
+  const [inviteRaw, setInviteRaw] = useState<Record<string, unknown> | null>(null);
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  const [day, setDay] = useState(quotaDay());
+  const [usageRaw, setUsageRaw] = useState<Record<string, unknown> | undefined>(undefined);
+  const seen = useRef(false);
 
   useEffect(() => (firebaseConfigured ? onAuthStateChanged(auth, setUser) : setUser(null)), []);
 
@@ -61,12 +95,58 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const owner = isOwner(user?.email);
+  const uid = user?.uid || "";
+  const email = (user?.email || "").toLowerCase();
+
+  // 1. Who is this? You use the original collections; an invited friend gets their own space.
   useEffect(() => {
+    clearDataOwner();
+    seen.current = false;
+    setProfile(undefined);
     if (!user) return;
+    const setAccess = (state: "checking" | "ok" | "denied" | "error") => setAccessFor({ uid: user.uid, state });
+    if (isOwner(user.email)) { setDataOwner(null); setAccess("ok"); return; }
+    setAccess("checking");
+    const em = (user.email || "").toLowerCase();
+    if (!em) { setAccess("denied"); return; }
+    // Live: if you remove or change a friend in Admin, their app follows straight away.
+    return onSnapshot(doc(db, "invites", em), (d) => {
+      if (d.exists()) { setInviteRaw(d.data()); setDataOwner(user.uid); setAccess("ok"); }
+      else { setInviteRaw(null); clearDataOwner(); setAccess("denied"); }
+    }, (e) => { console.error(e); setAccess((e as { code?: string })?.code === "permission-denied" ? "denied" : "error"); });
+  }, [user]);
+
+  // 2. Your controls and today's Gemini use (everyone reads these).
+  useEffect(() => {
+    if (!user || access !== "ok") return;
+    const t = setInterval(() => setDay(quotaDay()), 60_000);
+    const a = onSnapshot(doc(db, "control", "main"), (d) => setControl(asControl(d.data())), () => {});
+    return () => { clearInterval(t); a(); };
+  }, [user, access]);
+  useEffect(() => {
+    if (!user || access !== "ok") return;
+    return onSnapshot(doc(db, "usage", day), (d) => setUsageRaw(d.data()), () => {});
+  }, [user, access, day]);
+
+  // 3. A friend's profile (name and consent).
+  useEffect(() => {
+    if (!user || access !== "ok" || owner) return;
+    return onSnapshot(doc(db, "testers", user.uid), (d) => setProfile(d.exists() ? (d.data() as Profile) : null),
+      (e) => { logError("loading profile", e); setProfile(null); });
+  }, [user, access, owner]);
+  useEffect(() => {
+    if (!user || owner || !profile?.consentAt || seen.current) return;
+    seen.current = true;
+    setDoc(doc(db, "testers", user.uid), { lastSeen: Date.now(), version: APP_VERSION }, { merge: true }).catch(() => {});
+  }, [user, owner, profile]);
+
+  useEffect(() => {
+    if (!user || access !== "ok") return;
     setLoading(true);
     const timer = setTimeout(() => setOffline(true), 10000);
     const unsubLeads = onSnapshot(
-      query(collection(db, "leads"), orderBy("createdAt", "desc")),
+      query(col("leads"), orderBy("createdAt", "desc")),
       { includeMetadataChanges: true },
       (snap) => {
         setRaw(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
@@ -84,14 +164,15 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       },
     );
     let setupDone = false;
-    const unsubSet = onSnapshot(doc(db, "settings", "main"), { includeMetadataChanges: true }, (s) => {
+    const isMe = isOwner(user.email);
+    const unsubSet = onSnapshot(docIn("settings", "main"), { includeMetadataChanges: true }, (s) => {
       const d = s.data();
       setSettings(asSettings(d));
-      // First run of version 2: create "Indusfood 2026" and file earlier cards under it.
-      if (!s.metadata.fromCache && !setupDone && !Array.isArray(d?.exhibitions)) {
+      // (Your account only) first run of version 2: create "Indusfood 2026" and file earlier cards under it.
+      if (isMe && !s.metadata.fromCache && !setupDone && !Array.isArray(d?.exhibitions)) {
         setupDone = true;
         const ex = { id: "indusfood-2026", name: "Indusfood 2026", city: "", start: "", end: "" };
-        setDoc(doc(db, "settings", "main"), { exhibitions: [ex], currentEx: ex.id, legacyEx: ex.id, autoSwitch: true }, { merge: true })
+        setDoc(docIn("settings", "main"), { exhibitions: [ex], currentEx: ex.id, legacyEx: ex.id, autoSwitch: true }, { merge: true })
           .catch((e) => logError("first-time setup", e));
       }
     }, (e) => logError("loading settings", e));
@@ -100,36 +181,74 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       unsubLeads();
       unsubSet();
     };
-  }, [user]);
+  }, [user, access]);
 
   const leads = useMemo(() => raw.map((r) => asLead(r.id, r.data, settings.legacyEx)), [raw, settings.legacyEx]);
 
+  // Friends only: report TOTALS to the admin (how many cards and photos, how often the AI was right).
+  // No names, numbers or other card details ever leave the friend's own space.
+  const lastStats = useRef("");
+  useEffect(() => {
+    if (!user || owner || access !== "ok" || loading || !profile?.consentAt) return;
+    const t = setTimeout(async () => {
+      let aiCards = 0, corrected = 0;
+      const fields: Record<string, number> = {};
+      for (const r of raw) {
+        const ai = r.data.ai as Record<string, unknown> | null | undefined;
+        if (!ai) continue;
+        aiCards++;
+        const cf = correctedFields(r.data, ai);
+        if (cf.length) corrected++;
+        for (const k of cf) fields[k] = (fields[k] || 0) + 1;
+      }
+      const photos = await getCountFromServer(col("photos")).then((c) => c.data().count).catch(() => -1);
+      const stats = { cards: raw.length, photos: Math.max(0, photos), aiCards, corrected, fields };
+      const key = JSON.stringify(stats);
+      if (key === lastStats.current || photos < 0) return;
+      lastStats.current = key;
+      setDoc(doc(db, "testers", user.uid), { stats: { ...stats, at: Date.now() } }, { merge: true }).catch(() => {});
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [user, owner, access, loading, profile?.consentAt, raw]);
+
+  const invite = useMemo(() => (owner || !inviteRaw ? null : asInvite(email, inviteRaw, control)), [owner, inviteRaw, email, control]);
+  const usage = useMemo(() => asUsage(usageRaw), [usageRaw]);
+  const limits = useMemo<Limits>(() => ({
+    cardLimit: owner ? null : invite?.cardLimit ?? control.defaultCardLimit,
+    dailyCap: owner ? null : invite?.dailyCap ?? control.defaultDailyCap,
+    usedToday: usage.byUser[uid] || 0,
+    paused: !owner && (control.friendsPaused || invite?.status === "paused"),
+    friendsLeft: owner ? null : Math.max(0, control.friendsDailyTotal - usage.friends),
+  }), [owner, invite, control, usage, uid]);
+
   const value = useMemo<Ctx | null>(() => {
-    if (!user) return null;
+    if (!user || access !== "ok") return null;
     return {
-      user, leads, loading, offline, settings,
+      user, uid, owner, control, invite, profile: profile || null, usage, limits,
+      canKeepPhotos: settings.keepPhotos && (owner || control.friendPhotos),
+      leads, loading, offline, settings,
       // Writes resolve once queued locally; Firestore syncs them when the network is back.
       saveLead: async (id, data) => {
-        setDoc(doc(db, "leads", id), data).catch((e) => logError("saving lead", e, { id }));
+        setDoc(docIn("leads", id), data).catch((e) => logError("saving lead", e, { id }));
       },
       patchLead: async (id, changes) => {
-        setDoc(doc(db, "leads", id), { ...changes, updatedAt: Date.now() }, { merge: true }).catch((e) => logError("updating lead", e, { id }));
+        setDoc(docIn("leads", id), { ...changes, updatedAt: Date.now() }, { merge: true }).catch((e) => logError("updating lead", e, { id }));
       },
       deleteLead: async (id) => {
-        deleteDoc(doc(db, "leads", id)).catch((e) => logError("deleting lead", e, { id }));
-        deleteDoc(doc(db, "photos", id)).catch(() => {});
+        deleteDoc(docIn("leads", id)).catch((e) => logError("deleting lead", e, { id }));
+        deleteDoc(docIn("photos", id)).catch(() => {});
       },
       savePhotos: async (id, front, back, onlyIfNone) => {
         if (!front && !back) return;
         try {
-          if (onlyIfNone && (await getDoc(doc(db, "photos", id))).exists()) return;
+          if (onlyIfNone && (await getDoc(docIn("photos", id))).exists()) return;
         } catch { /* offline: just write */ }
-        setDoc(doc(db, "photos", id), { front: front || "", back: back || "", at: Date.now() })
+        setDoc(docIn("photos", id), { front: front || "", back: back || "", at: Date.now() })
           .catch((e) => logError("saving card photos", e, { id, kb: Math.round((front.length + back.length) / 1024) }));
       },
       loadPhotos: async (id) => {
         try {
-          const d = (await getDoc(doc(db, "photos", id))).data();
+          const d = (await getDoc(docIn("photos", id))).data();
           const ok = (v: unknown) => (typeof v === "string" && v.startsWith("data:image/jpeg;base64,") ? v : "");
           return d ? { front: ok(d.front), back: ok(d.back) } : null;
         } catch (e) {
@@ -138,14 +257,14 @@ export default function AppProvider({ children }: { children: ReactNode }) {
         }
       },
       deletePhotos: async (id) => {
-        await deleteDoc(doc(db, "photos", id)).catch((e) => logError("deleting card photo", e, { id }));
+        await deleteDoc(docIn("photos", id)).catch((e) => logError("deleting card photo", e, { id }));
       },
-      countPhotos: async () => (await getCountFromServer(collection(db, "photos"))).data().count,
+      countPhotos: async () => (await getCountFromServer(col("photos"))).data().count,
       deleteAllPhotos: async () => {
         let n = 0;
         // in batches, so a big clean-up doesn't time out
         for (;;) {
-          const snap = await getDocs(query(collection(db, "photos"), limit(200)));
+          const snap = await getDocs(query(col("photos"), limit(200)));
           if (snap.empty) break;
           await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
           n += snap.size;
@@ -154,12 +273,14 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       },
       saveSettings: async (s) => {
         setSettings(s);
-        setDoc(doc(db, "settings", "main"), s).catch((e) => logError("saving settings", e));
+        setDoc(docIn("settings", "main"), s).catch((e) => logError("saving settings", e));
       },
       logout: () => void signOut(auth),
     };
-  }, [user, leads, loading, offline, settings]);
+  }, [user, uid, owner, access, control, invite, profile, usage, limits, leads, loading, offline, settings]);
 
+  // Public pages (privacy policy) open without signing in.
+  if (pathname?.startsWith("/privacy")) return <>{children}</>;
   if (!firebaseConfigured) {
     return (
       <div className="center">
@@ -170,8 +291,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (user === undefined) return <div className="center"><p className="muted">Loading…</p></div>;
-  if (!user || !value) return <Login />;
+  if (user === undefined) return <SplashLoader />;
+  if (!user) return <Login />;
+  if (access === "checking") return <SplashLoader text="Checking your access…" />;
+  if (access !== "ok" || !value) return <NotInvited email={email} error={access === "error"} />;
+  if (!owner && profile === undefined) return <SplashLoader />;
+  if (!owner && !profile?.consentAt) return <Welcome uid={uid} email={email} defaultName={user.displayName || ""} keepPhotos={control.friendPhotos} />;
   return <AppCtx.Provider value={value}><QueueProvider>{children}</QueueProvider></AppCtx.Provider>;
 }
 
@@ -192,6 +317,24 @@ function Login() {
     );
     setBusy(false);
   };
+  // Where we are: iPhone/iPad, opened from the home screen, and whether sign-in pages are served from this domain.
+  const env = useMemo(() => {
+    if (typeof window === "undefined") return { ios: false, standalone: false, sameDomain: false };
+    const nav = navigator as Navigator & { standalone?: boolean };
+    const ios = /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
+    const standalone = window.matchMedia?.("(display-mode: standalone)").matches || nav.standalone === true;
+    const sameDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN === window.location.host;
+    return { ios, standalone, sameDomain };
+  }, []);
+  const useRedirect = env.sameDomain && (env.ios || env.standalone);
+  // Finish a redirect sign-in (and show its error, if any) when we come back to the app.
+  useEffect(() => { if (env.sameDomain) getRedirectResult(auth).catch(fail); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const google = () => {
+    setBusy(true);
+    setErr("");
+    const provider = new GoogleAuthProvider();
+    (useRedirect ? signInWithRedirect(auth, provider) : signInWithPopup(auth, provider)).catch(fail);
+  };
   return (
     <div className="center">
       <form
@@ -203,17 +346,76 @@ function Login() {
           signInWithEmailAndPassword(auth, email.trim(), pw).catch(fail);
         }}
       >
-        <div className="brandmark">Card Scanner</div>
+        <div className="brandmark">MelaMemo</div>
         <h1>Sign in</h1>
-        <p className="muted">Your Indusfood leads are private to your account.</p>
-        <button type="button" className="btn" disabled={busy} onClick={() => { setBusy(true); setErr(""); signInWithPopup(auth, new GoogleAuthProvider()).catch(fail); }}>
+        <p className="muted">Your cards are private to your account. <a href="/privacy">Privacy policy</a></p>
+        <button type="button" className="btn" disabled={busy} onClick={google}>
           Continue with Google
         </button>
+        {env.ios && env.standalone && !env.sameDomain && (
+          <p className="status">On iPhone, open this link in Safari to sign in with Google.</p>
+        )}
         <p className="or">or</p>
         <label className="f">Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label className="f">Password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
         <button className="btn pri" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         {err && <p className="status err">{err}</p>}
+      </form>
+    </div>
+  );
+}
+
+function NotInvited({ email, error }: { email: string; error: boolean }) {
+  return (
+    <div className="center">
+      <div className="card">
+        <div className="brandmark">MelaMemo</div>
+        <h1>{error ? "Couldn't check your access" : "Not invited yet"}</h1>
+        {error
+          ? <p className="muted">Check your internet and open the app again.</p>
+          : <p className="muted">This app is in a private test. Ask Akhil to invite <b>{email || "your email"}</b>, then open the app again.</p>}
+        <button className="btn" onClick={() => void signOut(auth)}>Sign in with another account</button>
+      </div>
+    </div>
+  );
+}
+
+/** A friend's first visit: their name, company and agreement to the test terms. */
+function Welcome({ uid, email, defaultName, keepPhotos }: { uid: string; email: string; defaultName: string; keepPhotos: boolean }) {
+  const [me, setMe] = useState<MyDetails>({ ...NO_DETAILS, name: defaultName });
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function start() {
+    if (!me.name.trim()) { setErr("Please enter your name."); return; }
+    setBusy(true); setErr("");
+    try {
+      const clean: MyDetails = { name: me.name.trim(), company: me.company.trim(), designation: me.designation.trim(), phone: me.phone.trim(), offer: me.offer.trim() };
+      const n = clean.name, c = clean.company, now = Date.now();
+      await setDoc(doc(db, "users", uid, "settings", "main"), {
+        ...DEFAULT_SETTINGS, ...templatesFromMe(clean), me: clean, keepPhotos,
+      });
+      await setDoc(doc(db, "testers", uid), { uid, email, name: n, company: c, joinedAt: now, consentAt: now, lastSeen: now, version: APP_VERSION }, { merge: true });
+    } catch (e) {
+      logError("welcome", e);
+      setErr("Couldn't save. Check your internet and try again.");
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="center">
+      <form className="card" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <div className="brandmark">MelaMemo</div>
+        <h1>Welcome</h1>
+        <p className="muted small">A few details to write your WhatsApp messages to buyers and vendors. You can change them later in Settings.</p>
+        <MyDetailsFields me={me} onChange={setMe} />
+        <div className="consent">
+          <p>{CONSENT_TEXT} <a href="/privacy" target="_blank" rel="noopener">Read the full privacy policy</a>.</p>
+          <label><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> I understand and agree</label>
+        </div>
+        <button className="btn pri" disabled={!ok || busy}>{busy ? "Starting…" : "Start scanning"}</button>
+        {err && <p className="status err">{err}</p>}
+        <button type="button" className="linkbtn" onClick={() => void signOut(auth)}>Use another account</button>
       </form>
     </div>
   );

@@ -95,3 +95,11 @@ Notes: Vercel's Hobby plan is for personal, non-commercial use. On Gemini's free
 
 
 
+
+## v4 – friends test (admin control panel)
+- Your own cards, photos and settings stay in the same Firestore collections as before.
+- Invited friends sign in with Google; their data lives under `users/{uid}/…`.
+- Friends' cards and photos are private (rules block the owner too); the admin sees only totals, usage, errors and feedback.
+- `/admin` (only for NEXT_PUBLIC_ADMIN_EMAILS, default anumeearts@gmail.com): invite/pause/remove friends, card limits, daily caps,
+  friends' shared daily Gemini budget, photo control, usage, storage estimate, per-friend totals and AI accuracy, errors, feedback, exports.
+- Publish `firestore.rules` before deploying.

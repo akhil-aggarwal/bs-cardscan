@@ -1,3 +1,5 @@
+import { isOwner } from "./access";
+import { getDocRest } from "./firestoreRest";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 // Verifies a Firebase Auth ID token without a service account, using Google's public keys.
@@ -23,8 +25,8 @@ export function allowedEmails(): string[] {
     .filter(Boolean);
 }
 
-/** Throws a Response-like error message when the token is missing, invalid or not on the allow-list. */
-export async function requireAllowedUser(token: string | null | undefined): Promise<{ uid: string; email: string }> {
+/** Throws an error message when the token is missing, invalid, or the person is neither you nor an invited friend. */
+export async function requireAllowedUser(token: string | null | undefined): Promise<{ uid: string; email: string; owner: boolean }> {
   if (!token) throw new Error("Please sign in again.");
   let u: { uid: string; email: string };
   try {
@@ -32,7 +34,8 @@ export async function requireAllowedUser(token: string | null | undefined): Prom
   } catch {
     throw new Error("Your login has expired. Please sign in again.");
   }
-  const allow = allowedEmails();
-  if (allow.length && !allow.includes(u.email)) throw new Error("This account is not allowed.");
-  return u;
+  if (isOwner(u.email) || allowedEmails().includes(u.email)) return { ...u, owner: true };
+  const inv = await getDocRest(`invites/${encodeURIComponent(u.email)}`, token).catch(() => null);
+  if (!inv) throw new Error("This account is not allowed.");
+  return { ...u, owner: false };
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { collection, deleteDoc, getDocs, limit, orderBy, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { deleteDoc, getDocs, limit, orderBy, query, where } from "firebase/firestore";
+import { col } from "@/lib/paths";
 import { APP_VERSION } from "@/lib/version";
 
 type Entry = { id: string; at: number; where: string; message: string; extra: string; page: string; device: string; online: boolean; version: string };
@@ -18,9 +18,9 @@ export default function ErrorLog() {
   async function load() {
     try {
       // Tidy up first: drop entries older than 30 days.
-      const old = await getDocs(query(collection(db, "logs"), where("at", "<", Date.now() - KEEP_DAYS * 864e5), limit(100)));
+      const old = await getDocs(query(col("logs"), where("at", "<", Date.now() - KEEP_DAYS * 864e5), limit(100)));
       await Promise.all(old.docs.map((d) => deleteDoc(d.ref)));
-      const snap = await getDocs(query(collection(db, "logs"), orderBy("at", "desc"), limit(200)));
+      const snap = await getDocs(query(col("logs"), orderBy("at", "desc"), limit(200)));
       setItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
     } catch (e) {
       setItems([]);
@@ -30,7 +30,7 @@ export default function ErrorLog() {
   useEffect(() => { void load(); }, []);
 
   const text = () =>
-    [`Card Scanner error log — app v${APP_VERSION} — copied ${new Date().toLocaleString("en-IN")}`, `${items?.length || 0} entries, newest first`, "",
+    [`MelaMemo error log — app v${APP_VERSION} — copied ${new Date().toLocaleString("en-IN")}`, `${items?.length || 0} entries, newest first`, "",
       ...(items || []).map((e) =>
         `[${fmt(e.at)}] ${e.where}: ${e.message}${e.extra ? `\n    details: ${e.extra}` : ""}\n    page ${e.page || "?"} · ${e.online === false ? "OFFLINE" : "online"} · v${e.version || "?"} · ${e.device || ""}`),
     ].join("\n");
@@ -49,7 +49,7 @@ export default function ErrorLog() {
   }
   async function clearAll() {
     try {
-      const snap = await getDocs(query(collection(db, "logs"), limit(500)));
+      const snap = await getDocs(query(col("logs"), limit(500)));
       await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
       setItems([]);
       setNote("Log cleared.");

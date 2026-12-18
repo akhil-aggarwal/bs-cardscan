@@ -6,14 +6,14 @@ import AppProvider from "@/components/AppProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Card Scanner",
-  description: "Scan visiting cards at exhibitions, keep buyers and vendors organised, and WhatsApp them.",
+  title: "MelaMemo",
+  description: "Meet at the mela. Remember forever. Scan visiting cards at exhibitions, keep buyers and vendors organised, and follow up on WhatsApp.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Card Scanner", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "MelaMemo", statusBarStyle: "default" },
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#1240e0", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0F6E50", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

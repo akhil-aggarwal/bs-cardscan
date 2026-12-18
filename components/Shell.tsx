@@ -14,23 +14,25 @@ const TABS = [
 
 export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { leads, offline, settings } = useApp();
+  const { leads, offline, settings, owner, control, limits } = useApp();
+  const tabs = owner ? [...TABS, { href: "/admin", label: "Admin" }] : TABS;
   const { readyCount } = useQueue();
   return (
     <>
       <header className="top">
         <div className="tbar">
-          <h1>Card Scanner<small>Now: {exName(effectiveEx(settings), settings)}</small></h1>
-          <div className="count"><span className="num">{leads.length}</span><small>cards</small></div>
+          <h1>MelaMemo<span className="gdot" aria-hidden="true" /><small>Now: {exName(effectiveEx(settings), settings)}</small></h1>
+          <div className="count"><span className="num">{leads.length}</span><small>{limits.cardLimit !== null ? `of ${limits.cardLimit} cards` : "cards"}</small></div>
         </div>
         <nav className="tabs">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <Link key={t.href} href={t.href} aria-current={path === t.href ? "page" : undefined}>
               {t.label}{t.href === "/" && readyCount > 0 && <span className="pill" aria-label={`${readyCount} cards to check`}>{readyCount}</span>}
             </Link>
           ))}
         </nav>
       </header>
+      {!owner && control.notice && <p className="offline notice">{control.notice}</p>}
       {offline && <p className="offline">No connection — new leads are kept on this phone and will upload when the internet is back.</p>}
       {children}
     </>

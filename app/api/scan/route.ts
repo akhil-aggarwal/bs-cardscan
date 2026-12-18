@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAllowedUser } from "@/lib/verifyToken";
+import { countUse, gate } from "@/lib/gate";
 import { geminiJson } from "@/lib/gemini";
 
 export const runtime = "nodejs";
@@ -19,11 +19,8 @@ Rules:
 const KEYS = ["name", "designation", "company", "whatsapp", "email", "website", "address", "city", "state", "country", "gst", "products"] as const;
 
 export async function POST(req: Request) {
-  try {
-    await requireAllowedUser((req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
-  } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 401 });
-  }
+  const g = await gate(req, "card");
+  if (!g.ok) return NextResponse.json({ error: g.error, code: g.code }, { status: g.status });
 
   let images: string[] = [];
   try {
@@ -41,6 +38,7 @@ export async function POST(req: Request) {
     ...images.map((d) => ({ inline_data: { mime_type: "image/jpeg", data: d.split(",")[1] } })),
   ]);
   if (!r.ok) return NextResponse.json({ error: r.error, code: r.code, detail: r.detail }, { status: r.status });
+  await countUse(g);
 
   const p = r.json;
   const out: Record<string, string> = {};

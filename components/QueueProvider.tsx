@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { auth } from "@/lib/firebase";
 import { logError } from "@/lib/log";
 import { nextQuotaReset, qAll, qDel, qPut, type QueueItem } from "@/lib/queue";
+import { useApp } from "./AppProvider";
 
 /**
  * Reads queued cards in the background, one at a time, while the app is open:
@@ -15,7 +16,7 @@ const RETRY_MS = [20_000, 60_000, 180_000];
 const MAX_TRIES = 4;
 const PAUSE_KEY = "queue-pause";
 
-type Pause = { until: number; reason: "daily" | "minute" | "login" | "" };
+type Pause = { until: number; reason: "daily" | "minute" | "login" | "limit" | ""; note?: string };
 type Ctx = {
   items: QueueItem[];
   online: boolean;
@@ -39,6 +40,9 @@ const readPause = (): Pause => {
 };
 
 export default function QueueProvider({ children }: { children: ReactNode }) {
+  const { uid } = useApp();
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
   const [items, setItems] = useState<QueueItem[]>([]);
   const [online, setOnline] = useState(true);
   const [pause, setPauseState] = useState<Pause>({ until: 0, reason: "" });
@@ -65,7 +69,7 @@ export default function QueueProvider({ children }: { children: ReactNode }) {
     const p = readPause();
     if (p.until > Date.now()) return schedule(Math.min(p.until - Date.now(), 60_000));
     const now = Date.now();
-    const waiting = itemsRef.current.filter((i) => i.status === "waiting");
+    const waiting = itemsRef.current.filter((i) => i.status === "waiting" && (!i.uid || i.uid === uidRef.current));
     const next = waiting.filter((i) => i.nextTryAt <= now)[0];
     if (!next) {
       const soonest = Math.min(...waiting.map((i) => i.nextTryAt));
@@ -100,6 +104,15 @@ export default function QueueProvider({ children }: { children: ReactNode }) {
             it = { ...it, status: "waiting", error: data.error, code };
             setPause({ until: nextQuotaReset(), reason: "daily" });
             logError("reading card: daily free limit", data.error, { detail: data.detail });
+          } else if (code === "user_daily" || code === "friends_daily") {
+            // a limit set by the admin: wait for the next quota day
+            it = { ...it, status: "waiting", error: data.error, code };
+            setPause({ until: nextQuotaReset(), reason: "limit", note: data.error });
+          } else if (code === "paused") {
+            it = { ...it, status: "waiting", error: data.error, code };
+            setPause({ until: Date.now() + 10 * 60_000, reason: "limit", note: data.error });
+          } else if (code === "card_limit" || code === "not_invited") {
+            it = { ...it, status: "failed", error: data.error, code };
           } else if (code === "minute_limit") {
             it = { ...it, status: "waiting", error: data.error, code };
             setPause({ until: Date.now() + 65_000, reason: "minute" });
@@ -133,7 +146,7 @@ export default function QueueProvider({ children }: { children: ReactNode }) {
     setOnline(navigator.onLine);
     setPauseState(readPause());
     qAll()
-      .then((all) => commit(all.map((i) => (i.status === "reading" ? { ...i, status: "waiting" as const } : i))))
+      .then((all) => commit(all.filter((i) => !i.uid || i.uid === uidRef.current).map((i) => (i.status === "reading" ? { ...i, status: "waiting" as const } : i))))
       .catch((e) => logError("queue: opening phone storage", e))
       .finally(() => void tick());
     const on = () => { setOnline(true); void tick(); };
@@ -155,7 +168,7 @@ export default function QueueProvider({ children }: { children: ReactNode }) {
     readyCount: items.filter((i) => i.status === "ready" || i.status === "failed").length,
     pendingCount: items.filter((i) => i.status === "waiting" || i.status === "reading").length,
     add: async (i) => {
-      await save({ ...i, status: "waiting", fields: null, error: "", code: "", attempts: 0, nextTryAt: 0 });
+      await save({ ...i, uid: uidRef.current, status: "waiting", fields: null, error: "", code: "", attempts: 0, nextTryAt: 0 });
       void tick();
     },
     remove: async (id) => {

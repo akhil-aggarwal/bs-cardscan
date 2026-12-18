@@ -86,7 +86,22 @@ export type Settings = {
   autoSwitch: boolean; // pick the exhibition whose dates include today
   legacyEx: string; // exhibition given to leads saved before exhibitions existed
   keepPhotos: boolean; // false = card photos are only used for checking, then deleted (a small thumbnail stays)
+  me: MyDetails; // the person using the app, used to write the WhatsApp messages
 };
+
+/** The few details that turn into the buyer and vendor messages. */
+export type MyDetails = { name: string; company: string; designation: string; phone: string; offer: string };
+export const NO_DETAILS: MyDetails = { name: "", company: "", designation: "", phone: "", offer: "" };
+
+/** Writes the buyer and vendor WhatsApp messages from the user's own details. */
+export function templatesFromMe(me: MyDetails): { tpl: string; vendorTpl: string } {
+  const n = me.name.trim(), c = me.company.trim(), d = me.designation.trim(), ph = me.phone.trim(), o = me.offer.trim();
+  const who = n ? ` I'm ${n}${d ? `, ${d}` : ""}${c ? ` at ${c}` : ""}.` : c ? ` We're ${c}.` : "";
+  const sig = ["Regards,", n, [d, c].filter(Boolean).join(", "), ph].filter(Boolean).join("\n");
+  const tpl = `Hello {name},\n\nIt was a pleasure meeting you at {exhibition}.${who}${o ? `\n\nWe offer ${o.replace(/\.$/, "")}.` : ""}\n\nI'd be glad to share our catalogue and prices with {company}. Looking forward to working together.\n\n${sig}`;
+  const vendorTpl = `Hello {name},\n\nIt was nice meeting you at {exhibition}.${who}\n\nWe're interested in your products. Please share {company}'s product list, rates and minimum order quantity.\n\n${sig}`;
+  return { tpl, vendorTpl };
+}
 
 export const DEFAULT_TEMPLATE = `Hello {name},
 
@@ -110,7 +125,7 @@ Bansal Snax`;
 
 export const DEFAULT_SETTINGS: Settings = {
   tpl: DEFAULT_TEMPLATE, vendorTpl: DEFAULT_VENDOR_TEMPLATE, cc: "91", attachments: [],
-  exhibitions: [], currentEx: "", autoSwitch: true, legacyEx: "", keepPhotos: true,
+  exhibitions: [], currentEx: "", autoSwitch: true, legacyEx: "", keepPhotos: true, me: NO_DETAILS,
 };
 
 export function asAttachments(v: unknown): Attachment[] {
@@ -148,7 +163,14 @@ export function asSettings(d: Record<string, unknown> | undefined): Settings {
     autoSwitch: d.autoSwitch !== false,
     keepPhotos: d.keepPhotos !== false,
     legacyEx: str(d.legacyEx),
+    me: asMe(d.me),
   };
+}
+
+function asMe(v: unknown): MyDetails {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const t = (x: unknown) => (typeof x === "string" ? x.slice(0, 120) : "");
+  return { name: t(o.name), company: t(o.company), designation: t(o.designation), phone: t(o.phone), offer: t(o.offer) };
 }
 
 export const newExId = (name: string) =>
@@ -376,4 +398,13 @@ export function shrinkImage(file: Blob, max: number, quality: number): Promise<s
     };
     img.src = url;
   });
+}
+
+/** The fields Gemini fills in from a card. */
+export const AI_FIELDS = ["name", "designation", "company", "phones", "whatsapp", "email", "website", "address", "city", "state", "country", "gst", "products"] as const;
+const norm = (v: string) => v.toLowerCase().replace(/[\s.,\-()+]/g, "");
+/** Fields the person changed after the AI read the card (ignores spaces, case and punctuation). */
+export function correctedFields(saved: Record<string, unknown>, ai: Record<string, unknown> | null | undefined): string[] {
+  if (!ai) return [];
+  return AI_FIELDS.filter((k) => norm(String(ai[k] ?? "")) !== norm(String(saved[k] ?? "")));
 }

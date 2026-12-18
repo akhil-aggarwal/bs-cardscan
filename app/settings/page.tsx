@@ -3,20 +3,27 @@ import { useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { auth } from "@/lib/firebase";
 import { useApp } from "@/components/AppProvider";
+import Link from "next/link";
 import Shell from "@/components/Shell";
+import MyDetailsFields from "@/components/MyDetailsFields";
 import ErrorLog from "@/components/ErrorLog";
 import PhotoSettings from "@/components/PhotoSettings";
 import { logError } from "@/lib/log";
 import {
   DEFAULT_TEMPLATE, DEFAULT_VENDOR_TEMPLATE, effectiveEx, fmtDate, fmtSize, newExId, today, waLink,
   type Attachment, type Exhibition,
+  templatesFromMe,
 } from "@/lib/leads";
 
 const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
-const MAX = 50 * 1024 * 1024;
+const MAX = 25 * 1024 * 1024; // 25 MB
+const MAX_FILES = 1; // one attachment per account
 
 export default function SettingsPage() {
-  const { settings, saveSettings, user, logout, leads } = useApp();
+  const { settings, saveSettings, user, logout, leads, owner, uid, control, limits } = useApp();
+  const [me, setMe] = useState(settings.me);
+  const [meNote, setMeNote] = useState("");
+  useEffect(() => setMe(settings.me), [settings.me]);
   const [tpl, setTpl] = useState(settings.tpl);
   const [vtpl, setVtpl] = useState(settings.vendorTpl);
   const [cc, setCc] = useState(settings.cc);
@@ -63,12 +70,13 @@ export default function SettingsPage() {
     if (!f) return;
     setUpErr("");
     if (!ACCEPT.split(",").includes(f.type)) return setUpErr("Please choose a PDF or an image (JPG, PNG, WebP).");
-    if (f.size > MAX) return setUpErr("That file is over 50 MB. Compress the PDF (e.g. ilovepdf.com) and try again.");
+    if (atts.length >= MAX_FILES) return setUpErr("Only one attachment is allowed. Delete the current one to add a new file.");
+    if (f.size > MAX) return setUpErr("That file is over 25 MB. Compress the PDF (e.g. ilovepdf.com) and try again.");
     setUp({ name: f.name, pct: 0 });
     try {
       const token = await auth.currentUser?.getIdToken();
       const safe = f.name.replace(/[^\w.\-]+/g, "-").replace(/-+/g, "-");
-      const blob = await upload(`attachments/${safe}`, f, {
+      const blob = await upload(owner ? `attachments/${safe}` : `attachments/${uid}/${safe}`, f, {
         access: "public",
         handleUploadUrl: "/api/upload",
         clientPayload: token || "",
@@ -78,7 +86,7 @@ export default function SettingsPage() {
       const base = f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
       await saveAtts([...atts, { url: blob.url, name: base || "Catalogue", fileName: f.name, size: f.size, type: f.type, inMessage: true }]);
     } catch (e) {
-      logError("uploading attachment", e, { file: f.name, size: f.size });
+      logError("uploading attachment", e, { type: f.type, size: f.size });
       const m = (e as Error).message || "";
       setUpErr(m.includes("not connected") || m.includes("BLOB") ? "File storage isn't connected yet — see step 1 in the setup notes (Vercel → Storage → Blob)." : "Upload failed: " + (m || "check your internet and try again."));
     } finally {
@@ -98,6 +106,12 @@ export default function SettingsPage() {
   return (
     <Shell>
       <main className="wrap narrow">
+        {!owner && (
+          <section>
+            <p className="feedlink">Something not working, or an idea? <Link href="/feedback">Send feedback</Link></p>
+            {limits.cardLimit !== null && <p className="m" style={{ marginTop: 8 }}>Test limits: {leads.length} of {limits.cardLimit} cards used · up to {limits.dailyCap} card reads a day.</p>}
+          </section>
+        )}
         <section id="exhibitions">
           <h2>Exhibitions</h2>
           <p className="muted">Every card you scan is filed under the current exhibition. Add the next one before it starts, e.g. World Mithai Namkeen Convention.</p>
@@ -171,13 +185,32 @@ export default function SettingsPage() {
             </div>
           ))}
           {up && <div className="att"><div className="att-ic" aria-hidden>…</div><div className="att-body"><b>{up.name}</b><div className="prog"><i style={{ width: `${up.pct}%` }} /></div><div className="m">Uploading {up.pct}%</div></div></div>}
+          {atts.length < MAX_FILES && (
+            <div className="row">
+              <label className={"btn pri" + (up ? " disabled" : "")}>
+                + Add attachment
+                <input ref={fileRef} type="file" accept={ACCEPT} hidden disabled={!!up} onChange={(e) => onPick(e.target.files?.[0])} />
+              </label>
+            </div>
+          )}
+          <p className={"status" + (upErr ? " err" : "")} role="status">{upErr || (atts.length >= MAX_FILES
+            ? "One attachment is allowed. To use a different file, delete this one first."
+            : "One PDF or image, up to 25 MB. Smaller files (under 5 MB) open faster for buyers.")}</p>
+        </section>
+
+        <section>
+          <h2>Your details</h2>
+          <p className="muted">These write your buyer and vendor WhatsApp messages for you.</p>
+          <MyDetailsFields me={me} onChange={(m) => { setMe(m); setMeNote(""); }} />
           <div className="row">
-            <label className={"btn pri" + (up ? " disabled" : "")}>
-              + Add attachment
-              <input ref={fileRef} type="file" accept={ACCEPT} hidden disabled={!!up} onChange={(e) => onPick(e.target.files?.[0])} />
-            </label>
+            <button className="btn pri" disabled={!me.name.trim()} onClick={() => {
+              const t = templatesFromMe(me);
+              setTpl(t.tpl); setVtpl(t.vendorTpl);
+              void saveSettings({ ...settings, me, ...t });
+              setMeNote("Saved. Both messages below were rewritten from your details; you can still edit them.");
+            }}>Save and write my messages</button>
           </div>
-          <p className={"status" + (upErr ? " err" : "")} role="status">{upErr || "PDF or image, up to 50 MB. Smaller files (under 5 MB) open faster for buyers."}</p>
+          <p className="status" role="status">{meNote}</p>
         </section>
 
         <section>
@@ -188,13 +221,13 @@ export default function SettingsPage() {
           {hardcoded && <p className="status err">Your message mentions Indusfood by name. Replace it with <code>{"{exhibition}"}</code> so the right exhibition is filled in each time.</p>}
           <div className="row">
             {preview && <a className="btn" href={preview} target="_blank" rel="noopener noreferrer">Preview buyer message</a>}
-            <button className="btn" onClick={() => { setTpl(DEFAULT_TEMPLATE); setSaved(false); }}>Reset buyer message</button>
+            <button className="btn" onClick={() => { setTpl(settings.me.name ? templatesFromMe(settings.me).tpl : DEFAULT_TEMPLATE); setSaved(false); }}>Reset buyer message</button>
           </div>
           <label className="f" htmlFor="tpl-v" style={{ marginTop: 16 }}>Message to vendors (no catalogue attached)</label>
           <textarea id="tpl-v" className="tpl short" value={vtpl} onChange={(e) => { setVtpl(e.target.value); setSaved(false); }} />
           <div className="row">
             {vpreview && <a className="btn" href={vpreview} target="_blank" rel="noopener noreferrer">Preview vendor message</a>}
-            <button className="btn" onClick={() => { setVtpl(DEFAULT_VENDOR_TEMPLATE); setSaved(false); }}>Reset vendor message</button>
+            <button className="btn" onClick={() => { setVtpl(settings.me.name ? templatesFromMe(settings.me).vendorTpl : DEFAULT_VENDOR_TEMPLATE); setSaved(false); }}>Reset vendor message</button>
           </div>
           <label className="f" style={{ marginTop: 12, maxWidth: 260 }}>Default country code (used when a number has none)
             <input inputMode="numeric" value={cc} onChange={(e) => { setCc(e.target.value.replace(/\D/g, "")); setSaved(false); }} />
@@ -205,13 +238,17 @@ export default function SettingsPage() {
           <p className="status" role="status">{saved ? "Saved." : ""}</p>
         </section>
 
-        <PhotoSettings />
+        {(owner || control.friendPhotos) ? <PhotoSettings /> : (
+          <section><h2>Card photos</h2><p className="muted">During the test, full card photos aren&apos;t kept. A small thumbnail stays with each card.</p></section>
+        )}
 
         <ErrorLog />
 
         <section>
           <h2>Account</h2>
           <p className="muted">Signed in as {user.email || user.uid}.</p>
+          {owner && <div className="row"><Link className="btn" href="/admin">Open Admin control panel</Link></div>}
+          <p className="muted"><Link href="/privacy">Privacy policy</Link> · Questions: melamemo.support@gmail.com</p>
           <div className="row"><button className="btn" onClick={logout}>Sign out</button></div>
         </section>
       </main>

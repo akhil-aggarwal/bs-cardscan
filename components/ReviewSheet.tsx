@@ -16,7 +16,7 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
-  const { leads, settings, saveLead, patchLead, savePhotos } = useApp();
+  const { leads, settings, saveLead, patchLead, savePhotos, canKeepPhotos, limits } = useApp();
   const { remove, retry } = useQueue();
   const { canShare, share } = useFileShare(settings);
   const [form, setForm] = useState<Fields>(() => {
@@ -53,8 +53,8 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
     const id = newLeadId();
     const at = item?.createdAt || now; // the day the card was photographed
     const visits = form.visits.length ? form.visits.map((v) => ({ ...v, at })) : [{ ex, at }];
-    void saveLead(id, { ...form, visits, stage: sentWa && form.stage === "New" ? "Contacted" : form.stage, thumb: item?.thumb || "", createdAt: at, updatedAt: now, waSent: sentWa ? now : 0 });
-    if (item && settings.keepPhotos) void savePhotos(id, item.front, item.back);
+    void saveLead(id, { ...form, visits, stage: sentWa && form.stage === "New" ? "Contacted" : form.stage, thumb: item?.thumb || "", createdAt: at, updatedAt: now, waSent: sentWa ? now : 0, ai: item?.fields || null });
+    if (item && canKeepPhotos) void savePhotos(id, item.front, item.back);
     finish(`${form.name || form.company} saved${sentWa ? " — WhatsApp opened" : ""}.`);
   }
 
@@ -63,12 +63,13 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
     if (item?.thumb && !old.thumb) ch.thumb = item.thumb;
     if (sentWa) { ch.waSent = Date.now(); if (old.stage === "New") ch.stage = "Contacted"; }
     void patchLead(old.id, ch);
-    if (item && settings.keepPhotos) void savePhotos(old.id, item.front, item.back, true);
+    if (item && canKeepPhotos) void savePhotos(old.id, item.front, item.back, true);
     finish(`${old.name || old.company} updated${ch.visits ? " — this meeting was added" : ""}${sentWa ? ", WhatsApp opened" : ""}.`);
   }
 
   const save = (sentWa: boolean) => {
     if (!valid()) return;
+    if (!dup && !item && limits.cardLimit !== null && leads.length >= limits.cardLimit) { setErr(`You've reached your limit of ${limits.cardLimit} cards.`); return; }
     if (dup) updateExisting(dup.lead, sentWa);
     else saveNew(sentWa);
   };
@@ -85,7 +86,7 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
             <div className="rv-photos">
               <PhotoPanel front={item.front} back={item.back} />
               {!failed && <p className="m">Compare the photo with each field. AI can misread small print, especially phone numbers.</p>}
-              {!settings.keepPhotos && <p className="m">This photo is deleted once you save (Settings → Card photos). A small thumbnail stays with the card.</p>}
+              {!canKeepPhotos && <p className="m">This photo is deleted once you save. A small thumbnail stays with the card.</p>}
             </div>
           )}
           <div className="rv-form">

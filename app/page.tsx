@@ -7,6 +7,7 @@ import { compress, type QueueItem } from "@/lib/queue";
 import { newLeadId, useApp } from "@/components/AppProvider";
 import { useQueue } from "@/components/QueueProvider";
 import Shell from "@/components/Shell";
+import { IconLoader } from "@/components/Loader";
 import ReviewSheet from "@/components/ReviewSheet";
 import { useFileShare } from "@/components/useFileShare";
 
@@ -19,7 +20,7 @@ const GalIcon = () => (
 );
 const timeIST = (ts: number) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
-function statusText(i: QueueItem, online: boolean, pause: { until: number; reason: string }) {
+function statusText(i: QueueItem, online: boolean, pause: { until: number; reason: string; note?: string }) {
   if (i.status === "ready") return { t: "Ready to check", c: "ok" };
   if (i.status === "failed") return { t: "Couldn't read — tap to type it in", c: "bad" };
   if (i.status === "reading") return { t: "Reading…", c: "busy" };
@@ -27,6 +28,7 @@ function statusText(i: QueueItem, online: boolean, pause: { until: number; reaso
   if (pause.until > Date.now()) {
     if (pause.reason === "daily") return { t: `Free daily limit used — continues at ${timeIST(pause.until)}`, c: "wait" };
     if (pause.reason === "login") return { t: "Waiting for sign-in", c: "wait" };
+    if (pause.reason === "limit") return { t: `${pause.note || "Paused by the admin"} — tries again at ${timeIST(pause.until)}`, c: "wait" };
     return { t: "In line (pacing to stay free)", c: "wait" };
   }
   if (i.attempts > 0) return { t: `Retrying soon (try ${i.attempts + 1})`, c: "wait" };
@@ -34,7 +36,7 @@ function statusText(i: QueueItem, online: boolean, pause: { until: number; reaso
 }
 
 export default function ScanPage() {
-  const { leads, settings, patchLead } = useApp();
+  const { leads, settings, patchLead, limits } = useApp();
   const q = useQueue();
   const ex = effectiveEx(settings);
   const [files, setFiles] = useState<Record<Side, File | null>>({ front: null, back: null });
@@ -59,9 +61,13 @@ export default function ScanPage() {
   };
   const clearTiles = () => { pick("front", null); pick("back", null); inputs.current.forEach((i) => i && (i.value = "")); };
 
+  const queued = q.items.length;
+  const full = limits.cardLimit !== null && leads.length + queued >= limits.cardLimit;
+
   async function addCard() {
     const f = files.front || files.back;
     if (!f) return;
+    if (full) { setMsg({ t: `You've reached your limit of ${limits.cardLimit} cards for this test. Ask Akhil if you need more.`, err: true }); return; }
     setAdding(true);
     try {
       // ~150 KB per side: sharp enough to read and check, small enough that Firebase's free 1 GB holds thousands of cards
@@ -92,6 +98,10 @@ export default function ScanPage() {
       <main className="wrap two">
         <section>
           <h2>Scan visiting cards</h2>
+          {limits.paused && <p className="status err">Card reading is paused by the admin for now. You can still type cards in.</p>}
+          {limits.cardLimit !== null && (
+            <p className="m">{full ? <b>Card limit reached ({limits.cardLimit}).</b> : <>{leads.length + queued} of {limits.cardLimit} cards used</>}{limits.dailyCap !== null && <> · today {limits.usedToday} of {limits.dailyCap} reads</>}</p>
+          )}
           <p className="exbar">Saving to <b>{exName(ex, settings)}</b> · <Link href="/settings#exhibitions">change</Link></p>
           <div className="tiles">
             {(["front", "back"] as Side[]).map((side, i) => (
@@ -117,7 +127,7 @@ export default function ScanPage() {
             ))}
           </div>
           <div className="row">
-            <button className="btn pri" disabled={adding || !(files.front || files.back)} onClick={addCard}>
+            <button className="btn pri" disabled={adding || full || !(files.front || files.back)} onClick={addCard}>
               {adding ? <><span className="spin" /> Saving…</> : "Add card → next"}
             </button>
             <button className="btn" onClick={() => setOpen("manual")}>Type manually</button>
@@ -142,7 +152,7 @@ export default function ScanPage() {
                     <span>
                       <b>{i.fields?.name || i.fields?.company || (i.status === "ready" ? "(no name read)" : "New card")}</b>
                       {i.fields?.company && i.fields?.name && <span className="m"> · {i.fields.company}</span>}
-                      <span className={"qst " + st.c}>{st.c === "busy" && <span className="spin dark" />}{st.t}</span>
+                      <span className={"qst " + st.c}>{st.c === "busy" && <IconLoader />}{st.t}</span>
                     </span>
                   </button>
                   {clickable
