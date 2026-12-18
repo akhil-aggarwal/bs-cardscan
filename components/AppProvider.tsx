@@ -144,11 +144,14 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user || access !== "ok") return;
     setLoading(true);
-    const timer = setTimeout(() => setOffline(true), 10000);
+    let gaveUp = false;
+    const timer = setTimeout(() => { gaveUp = true; setOffline(true); setLoading(false); }, 10000);
     const unsubLeads = onSnapshot(
       query(col("leads"), orderBy("createdAt", "desc")),
       { includeMetadataChanges: true },
       (snap) => {
+        // A fresh install has an empty phone cache: don't show "0 cards" until the server has answered.
+        if (snap.metadata.fromCache && snap.empty && !gaveUp) return;
         setRaw(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
         setLoading(false);
         if (!snap.metadata.fromCache) {

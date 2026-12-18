@@ -36,7 +36,7 @@ function statusText(i: QueueItem, online: boolean, pause: { until: number; reaso
 }
 
 export default function ScanPage() {
-  const { leads, settings, patchLead, limits } = useApp();
+  const { leads, loading, settings, patchLead, limits } = useApp();
   const q = useQueue();
   const ex = effectiveEx(settings);
   const [files, setFiles] = useState<Record<Side, File | null>>({ front: null, back: null });
@@ -166,7 +166,7 @@ export default function ScanPage() {
 
         <section>
           <h2>Recent cards</h2>
-          {!leads.length && <div className="empty">No saved cards yet.</div>}
+          {!leads.length && <div className="empty">{loading ? "Loading your cards…" : "No saved cards yet."}</div>}
           {leads.slice(0, 5).map((l) => {
             const wl = waLink(l, settings);
             const lv = lastVisit(l, settings);

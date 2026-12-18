@@ -14,7 +14,7 @@ const TABS = [
 
 export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { leads, offline, settings, owner, control, limits } = useApp();
+  const { leads, loading, offline, settings, owner, control, limits } = useApp();
   const tabs = owner ? [...TABS, { href: "/admin", label: "Admin" }] : TABS;
   const { readyCount } = useQueue();
   return (
@@ -22,7 +22,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <header className="top">
         <div className="tbar">
           <h1>MelaMemo<span className="gdot" aria-hidden="true" /><small>Now: {exName(effectiveEx(settings), settings)}</small></h1>
-          <div className="count"><span className="num">{leads.length}</span><small>{limits.cardLimit !== null ? `of ${limits.cardLimit} cards` : "cards"}</small></div>
+          <div className="count"><span className="num">{loading ? "…" : leads.length}</span><small>{limits.cardLimit !== null ? `of ${limits.cardLimit} cards` : "cards"}</small></div>
         </div>
         <nav className="tabs">
           {tabs.map((t) => (

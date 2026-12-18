@@ -276,7 +276,7 @@ function Dashboard() {
           </div>
           <p className="muted small">{note || (n ? `Showing ${rows.length} of ${n}${view === "companies" ? ` · ${companies.filter((c) => c.key !== "__none__").length} companies` : ""}.` : "")}</p>
 
-          {!leads.length ? <div className="empty">No cards yet. Scan your first card from the Scan tab.</div>
+          {!leads.length ? <div className="empty">{loading ? "Loading your cards…" : "No cards yet. Scan your first card from the Scan tab."}</div>
             : !n ? <div className="empty">No cards for {scopeLabel} yet.</div>
             : !rows.length ? <div className="empty">No cards match these filters.</div>
             : view === "companies" ? (
