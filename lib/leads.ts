@@ -1,3 +1,4 @@
+import { asCard, type MyCard } from "./card";
 export type Interest = "" | "Hot" | "Warm" | "Cold";
 export type Kind = "Buyer" | "Vendor";
 
@@ -71,7 +72,8 @@ export type Attachment = {
   fileName: string;
   size: number;
   type: string;
-  inMessage: boolean; // add its link to every WhatsApp message
+  inMessage: boolean; // add its link to every WhatsApp message (only when catalogueMode is "link")
+  shareUrl?: string; // optional own link, e.g. https://www.mycompany.com/catalogue — used instead of the storage link
 };
 
 export type Exhibition = { id: string; name: string; city: string; start: string; end: string };
@@ -87,19 +89,21 @@ export type Settings = {
   legacyEx: string; // exhibition given to leads saved before exhibitions existed
   keepPhotos: boolean; // false = card photos are only used for checking, then deleted (a small thumbnail stays)
   me: MyDetails; // the person using the app, used to write the WhatsApp messages
+  card: MyCard | null; // the user's own digital visiting card
+  catalogueMode: "file" | "link"; // file = send the PDF as a real file after the message (looks trustworthy); link = link inside the message
 };
 
 /** The few details that turn into the buyer and vendor messages. */
 export type MyDetails = { name: string; company: string; designation: string; phone: string; offer: string };
 export const NO_DETAILS: MyDetails = { name: "", company: "", designation: "", phone: "", offer: "" };
 
-/** Writes the buyer and vendor WhatsApp messages from the user's own details. */
+/** Writes the buyer and vendor WhatsApp messages from the user's own details: short and personal, no links. */
 export function templatesFromMe(me: MyDetails): { tpl: string; vendorTpl: string } {
-  const n = me.name.trim(), c = me.company.trim(), d = me.designation.trim(), ph = me.phone.trim(), o = me.offer.trim();
-  const who = n ? ` I'm ${n}${d ? `, ${d}` : ""}${c ? ` at ${c}` : ""}.` : c ? ` We're ${c}.` : "";
-  const sig = ["Regards,", n, [d, c].filter(Boolean).join(", "), ph].filter(Boolean).join("\n");
-  const tpl = `Hello {name},\n\nIt was a pleasure meeting you at {exhibition}.${who}${o ? `\n\nWe offer ${o.replace(/\.$/, "")}.` : ""}\n\nI'd be glad to share our catalogue and prices with {company}. Looking forward to working together.\n\n${sig}`;
-  const vendorTpl = `Hello {name},\n\nIt was nice meeting you at {exhibition}.${who}\n\nWe're interested in your products. Please share {company}'s product list, rates and minimum order quantity.\n\n${sig}`;
+  const n = me.name.trim(), c = me.company.trim().replace(/\.$/, ""), d = me.designation.trim(), ph = me.phone.trim(), o = me.offer.trim().replace(/\.$/, "");
+  const intro = n ? `this is ${n}${c ? ` from ${c}` : ""}` : c ? `this is ${c}` : "nice to meet you";
+  const sig = [n, [d, c].filter(Boolean).join(", "), ph].filter(Boolean).join("\n");
+  const tpl = `Hi {name}, ${intro} 👋\n\nThank you for visiting us at {exhibition}.${o ? ` We offer ${o}.` : ""}\n\nShall I share our catalogue and price list with you here?${sig ? `\n\n${sig}` : ""}`;
+  const vendorTpl = `Hi {name}, ${intro}.\n\nIt was nice meeting you at {exhibition}. We're interested in your products. Could you share {company}'s product list, rates and minimum order quantity?${sig ? `\n\nRegards,\n${sig}` : ""}`;
   return { tpl, vendorTpl };
 }
 
@@ -125,7 +129,7 @@ Bansal Snax`;
 
 export const DEFAULT_SETTINGS: Settings = {
   tpl: DEFAULT_TEMPLATE, vendorTpl: DEFAULT_VENDOR_TEMPLATE, cc: "91", attachments: [],
-  exhibitions: [], currentEx: "", autoSwitch: true, legacyEx: "", keepPhotos: true, me: NO_DETAILS,
+  exhibitions: [], currentEx: "", autoSwitch: true, legacyEx: "", keepPhotos: true, me: NO_DETAILS, catalogueMode: "file", card: null,
 };
 
 export function asAttachments(v: unknown): Attachment[] {
@@ -139,6 +143,7 @@ export function asAttachments(v: unknown): Attachment[] {
       size: typeof a.size === "number" ? a.size : 0,
       type: typeof a.type === "string" ? a.type : "application/pdf",
       inMessage: a.inMessage !== false,
+      ...(typeof a.shareUrl === "string" && /^https:\/\//.test(a.shareUrl) ? { shareUrl: a.shareUrl } : {}),
     }));
 }
 
@@ -164,6 +169,8 @@ export function asSettings(d: Record<string, unknown> | undefined): Settings {
     keepPhotos: d.keepPhotos !== false,
     legacyEx: str(d.legacyEx),
     me: asMe(d.me),
+    catalogueMode: d.catalogueMode === "link" ? "link" : "file",
+    card: asCard(d.card),
   };
 }
 
@@ -291,20 +298,33 @@ export function mergeInto(old: Lead, f: LeadFields, ex: string): Partial<Lead> {
 
 /* ---------------- WhatsApp ---------------- */
 
-/** The WhatsApp text: the buyer or vendor template, filled in. Buyers also get catalogue links. */
-export function buildMessage(l: Pick<LeadFields, "name" | "company"> & Partial<Pick<LeadFields, "kind" | "visits">>, s: Settings): string {
+/** Who the message greets: the person's name, else "<company> team", else "there". */
+export function greetName(l: Pick<LeadFields, "name" | "company">): string {
+  const n = l.name.trim(), c = l.company.trim().replace(/\.$/, "");
+  return n || (c ? `${c} team` : "there");
+}
+
+/**
+ * The WhatsApp text: the buyer or vendor template, filled in.
+ * Catalogue links are added only when withLinks is true (link mode, or a phone that can't share files).
+ */
+export function buildMessage(l: Pick<LeadFields, "name" | "company"> & Partial<Pick<LeadFields, "kind" | "visits">>, s: Settings, withLinks = s.catalogueMode === "link"): string {
   const vendor = l.kind === "Vendor";
   const v = l.visits?.length ? l.visits[l.visits.length - 1] : null;
   const exhibition = v?.ex ? exName(v.ex, s) : "the exhibition";
   let msg = ((vendor ? s.vendorTpl || DEFAULT_VENDOR_TEMPLATE : s.tpl) || DEFAULT_TEMPLATE)
-    .replaceAll("{name}", l.name.trim() || "there")
-    .replaceAll("{company}", l.company.trim() || "your company")
+    .replaceAll("{name}", greetName(l))
+    .replaceAll("{company}", l.company.trim().replace(/\.$/, "") || "your company")
     .replaceAll("{exhibition}", exhibition);
-  const links = vendor ? "" : s.attachments.filter((a) => a.inMessage).map((a) => `${a.name}: ${a.url}`).join("\n");
+  const links = vendor || !withLinks ? "" : s.attachments.filter((a) => a.inMessage).map((a) => `${a.name}: ${a.shareUrl || a.url}`).join("\n");
   if (msg.includes("{catalogue}")) msg = msg.replaceAll("{catalogue}", links);
   else if (links) msg += "\n\n" + links;
-  return msg.trim();
+  return msg.replace(/\n{3,}/g, "\n\n").trim();
 }
+
+/** True when the catalogue should follow the WhatsApp message as a real file. */
+export const sendsPdfAfter = (kind: string | undefined, s: Settings, canShareFiles: boolean) =>
+  kind !== "Vendor" && s.catalogueMode === "file" && canShareFiles && s.attachments.length > 0;
 
 export const fmtSize = (b: number) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
 
@@ -320,10 +340,14 @@ export function waNumber(raw: string, cc: string): string {
   return d;
 }
 
-export function waLink(l: Pick<LeadFields, "whatsapp" | "phones" | "name" | "company"> & Partial<Pick<LeadFields, "kind" | "visits">>, s: Settings): string {
+/**
+ * wa.me link with the message filled in. canShareFiles: this phone can send the catalogue as a file afterwards;
+ * if it can't, the catalogue link goes inside the message instead so the buyer still gets it.
+ */
+export function waLink(l: Pick<LeadFields, "whatsapp" | "phones" | "name" | "company"> & Partial<Pick<LeadFields, "kind" | "visits">>, s: Settings, canShareFiles = false): string {
   const n = waNumber(l.whatsapp || l.phones, s.cc);
   if (n.length < 8) return "";
-  return `https://wa.me/${n}?text=${encodeURIComponent(buildMessage(l, s))}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(buildMessage(l, s, s.catalogueMode === "link" || !canShareFiles))}`;
 }
 
 /* ---------------- export ---------------- */

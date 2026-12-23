@@ -4,6 +4,8 @@ import { upload } from "@vercel/blob/client";
 import { auth } from "@/lib/firebase";
 import { useApp } from "@/components/AppProvider";
 import Link from "next/link";
+import { SHOW_WHATS_NEW } from "@/components/AppUpdates";
+import { APP_VERSION } from "@/lib/version";
 import Shell from "@/components/Shell";
 import MyDetailsFields from "@/components/MyDetailsFields";
 import ErrorLog from "@/components/ErrorLog";
@@ -43,7 +45,7 @@ export default function SettingsPage() {
   function saveEx() {
     if (!exForm) return;
     const name = exForm.name.trim();
-    if (!name) return setExErr("Give the exhibition a name, e.g. World Mithai Namkeen Convention 2027.");
+    if (!name) return setExErr("Give the exhibition a name, e.g. Agro Food Expo 2027.");
     if (exForm.start && exForm.end && exForm.end < exForm.start) return setExErr("The end date is before the start date.");
     const isNew = !exForm.id || !settings.exhibitions.some((x) => x.id === exForm.id);
     const ex = { ...exForm, id: exForm.id || newExId(name), name, city: exForm.city.trim() };
@@ -62,7 +64,7 @@ export default function SettingsPage() {
   const atts = settings.attachments;
   const saveAtts = (attachments: Attachment[]) => saveSettings({ ...settings, attachments });
   const sample = { name: "Ravi", company: "Ravi Foods", phones: "9876543210", whatsapp: "", visits: [{ ex: eff, at: Date.now() }] };
-  const preview = waLink({ ...sample, kind: "Buyer" }, { ...settings, tpl, cc });
+  const preview = waLink({ ...sample, kind: "Buyer" }, { ...settings, tpl, cc }, settings.catalogueMode === "file");
   const vpreview = waLink({ ...sample, kind: "Vendor" }, { ...settings, vendorTpl: vtpl, cc });
 
   async function onPick(f: File | undefined) {
@@ -148,7 +150,7 @@ export default function SettingsPage() {
           {exForm ? (
             <div className="panelform">
               <div className="grid">
-                <label className="f full">Exhibition name<input value={exForm.name} placeholder="e.g. World Mithai Namkeen Convention 2027" onChange={(e) => setExForm({ ...exForm, name: e.target.value })} /></label>
+                <label className="f full">Exhibition name<input value={exForm.name} placeholder="e.g. Agro Food Expo 2027" onChange={(e) => setExForm({ ...exForm, name: e.target.value })} /></label>
                 <label className="f">City<input value={exForm.city} onChange={(e) => setExForm({ ...exForm, city: e.target.value })} /></label>
                 <label className="f">Starts<input type="date" value={exForm.start} onChange={(e) => setExForm({ ...exForm, start: e.target.value })} /></label>
                 <label className="f">Ends<input type="date" value={exForm.end} onChange={(e) => setExForm({ ...exForm, end: e.target.value })} /></label>
@@ -166,7 +168,15 @@ export default function SettingsPage() {
 
         <section>
           <h2>Attachments</h2>
-          <p className="muted">Upload your catalogue, price list or product photos. Their links are added to every WhatsApp message to buyers, and the <b>Send PDF</b> button shares the actual file.</p>
+          <p className="muted">Upload your catalogue or price list. Buyers get it as a <b>real PDF file</b> on WhatsApp, which looks more trustworthy than a link.</p>
+          {atts.length > 0 && (
+            <div className="opts">
+              <label className="exrow check"><input type="radio" name="catmode" checked={settings.catalogueMode === "file"} onChange={() => void saveSettings({ ...settings, catalogueMode: "file" })} />
+                <span><b>Send the PDF file after the WhatsApp message</b> (recommended)<span className="m" style={{ display: "block" }}>After you send the message, MelaMemo shows a <b>Send catalogue PDF</b> button. Phones that can&apos;t share files get the link instead.</span></span></label>
+              <label className="exrow check"><input type="radio" name="catmode" checked={settings.catalogueMode === "link"} onChange={() => void saveSettings({ ...settings, catalogueMode: "link" })} />
+                <span><b>Put a link inside the message</b><span className="m" style={{ display: "block" }}>One step, but some people don&apos;t open links from new numbers.</span></span></label>
+            </div>
+          )}
           {atts.length === 0 && !up && <div className="empty">No attachments yet.</div>}
           {atts.map((a) => (
             <div className="att" key={a.url}>
@@ -176,7 +186,14 @@ export default function SettingsPage() {
                   <input defaultValue={a.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== a.name) void update(a.url, { name: v }); }} />
                 </label>
                 <div className="m">{a.fileName} · {fmtSize(a.size)}</div>
-                <label className="check"><input type="checkbox" checked={a.inMessage} onChange={(e) => void update(a.url, { inMessage: e.target.checked })} /> Add link to WhatsApp message</label>
+                {settings.catalogueMode === "link" && <>
+                  <label className="check"><input type="checkbox" checked={a.inMessage} onChange={(e) => void update(a.url, { inMessage: e.target.checked })} /> Add link to WhatsApp message</label>
+                  <label className="f">Your own link (optional)
+                    <input type="url" placeholder="e.g. https://www.yourcompany.com/catalogue" defaultValue={a.shareUrl || ""}
+                      onBlur={(e) => { const v = e.target.value.trim(); if (v === (a.shareUrl || "")) return; if (v && !/^https:\/\//.test(v)) { e.target.value = a.shareUrl || ""; return; } void update(a.url, { shareUrl: v }); }} />
+                    <span className="m">A link on your own website looks safer to buyers than the storage link.</span>
+                  </label>
+                </>}
                 <div className="acts">
                   <a className="btn" href={a.url} target="_blank" rel="noopener noreferrer">Open</a>
                   <button className="btn danger-txt" onClick={() => setConfirmDel(a)}>Remove</button>
@@ -199,6 +216,18 @@ export default function SettingsPage() {
         </section>
 
         <section>
+          <h2>What&apos;s new</h2>
+          <p className="muted">See the latest features added to MelaMemo (version {APP_VERSION}).</p>
+          <div className="row"><button className="btn" onClick={() => window.dispatchEvent(new Event(SHOW_WHATS_NEW))}>Show what&apos;s new</button></div>
+        </section>
+
+        <section>
+          <h2>My visiting card</h2>
+          <p className="muted">Forgot your visiting cards at a stall? Show your digital card on the phone. Others can photograph it or scan its QR code. You can also open it by tapping your picture at the top.</p>
+          <div className="row"><Link className="btn pri" href="/card">{settings.card ? "Show my card" : "Create my visiting card"}</Link></div>
+        </section>
+
+        <section>
           <h2>Your details</h2>
           <p className="muted">These write your buyer and vendor WhatsApp messages for you.</p>
           <MyDetailsFields me={me} onChange={(m) => { setMe(m); setMeNote(""); }} />
@@ -215,7 +244,7 @@ export default function SettingsPage() {
 
         <section>
           <h2>WhatsApp messages</h2>
-          <p className="muted"><code>{"{name}"}</code>, <code>{"{company}"}</code> and <code>{"{exhibition}"}</code> (where you met) are filled in automatically. For buyers, attachment links go at the end — or put <code>{"{catalogue}"}</code> where you want them.</p>
+          <p className="muted"><code>{"{name}"}</code>, <code>{"{company}"}</code> and <code>{"{exhibition}"}</code> (where you met) are filled in automatically. If someone&apos;s name wasn&apos;t read, they&apos;re greeted by company (e.g. &ldquo;Hi Gupta Traders team&rdquo;). Short, personal messages without links are less likely to look like spam.</p>
           <label className="f" htmlFor="tpl-b">Message to buyers</label>
           <textarea id="tpl-b" className="tpl" value={tpl} onChange={(e) => { setTpl(e.target.value); setSaved(false); }} />
           {hardcoded && <p className="status err">Your message mentions Indusfood by name. Replace it with <code>{"{exhibition}"}</code> so the right exhibition is filled in each time.</p>}

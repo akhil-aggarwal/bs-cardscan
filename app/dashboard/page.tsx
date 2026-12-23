@@ -9,8 +9,8 @@ import { haystack, matchesSearch, placeOf } from "@/lib/places";
 import { useFileShare } from "@/components/useFileShare";
 import {
   BUYER_STAGES, VENDOR_STAGES, WON, downloadCsv, effectiveEx, exName, fmtDate, fmtDayShort, groupCompanies, isDue, lastVisit,
-  stagesFor, toTsv, waLink, type Lead, type LeadFields as Fields,
-} from "@/lib/leads";
+  stagesFor, toTsv, waLink, type Lead, type LeadFields as Fields, sendsPdfAfter } from "@/lib/leads";
+import { setPdfNext } from "@/lib/nudge";
 
 function Bars({ title, rows }: { title: string; rows: [string, number][] }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
@@ -156,14 +156,17 @@ function Dashboard() {
   };
 
   const scopeLabel = `${exSel === "all" ? "All exhibitions" : exName(exSel === "none" ? "" : exSel, settings)}${kind === "all" ? "" : ` – ${kind}s`}`;
-  const editLink = edit ? waLink(edit.v, settings) : "";
+  const editLink = edit ? waLink(edit.v, settings, canShare) : "";
   const pdfOk = (k: string) => canShare && k === "Buyer";
+  const pdfAfter = (l: Pick<Lead, "id" | "name" | "company" | "kind">) => {
+    if (sendsPdfAfter(l.kind, settings, canShare)) setPdfNext({ id: l.id, name: l.name.trim(), company: l.company.trim() });
+  };
 
   const Actions = ({ l }: { l: Lead }) => {
-    const wl = waLink(l, settings);
+    const wl = waLink(l, settings, canShare);
     return (
       <div className="acts">
-        {wl ? <a className="btn wa" href={wl} target="_blank" rel="noopener noreferrer" onClick={() => markSent(l)}>WhatsApp{l.waSent ? " again" : ""}</a> : <span className="m">No number</span>}
+        {wl ? <a className="btn wa" href={wl} target="_blank" rel="noopener noreferrer" onClick={() => { pdfAfter(l); markSent(l); }}>WhatsApp{l.waSent ? " again" : ""}</a> : <span className="m">No number</span>}
         {pdfOk(l.kind) && <button className="btn wa-out" onClick={() => void share(l).then((ok) => { if (ok) markSent(l); })}>Send PDF</button>}
         <button className="btn" onClick={() => openEdit(l)}>Edit</button>
       </div>
@@ -371,6 +374,7 @@ function Dashboard() {
               <a className="btn wa" href={editLink || undefined} aria-disabled={!editLink} target="_blank" rel="noopener noreferrer"
                 onClick={(e) => {
                   if (!editLink) return e.preventDefault();
+                  pdfAfter({ id: edit.id, ...edit.v });
                   void patchLead(edit.id, { ...edit.v, waSent: Date.now(), stage: edit.v.stage === "New" ? "Contacted" : edit.v.stage });
                   setEdit(null);
                 }}>WhatsApp</a>

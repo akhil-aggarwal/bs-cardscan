@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   const todayStr = typeof body.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10);
   if (!audio || audio.length > 4_000_000) return NextResponse.json({ error: "No recording received, or it was too long." }, { status: 400 });
 
-  const prompt = `This is a short voice note recorded by a food business owner in India about a business contact he just met. The speech may mix Hindi and English (Hinglish) and there may be background noise.
+  const prompt = `This is a short voice note recorded by a business owner in India about a business contact he just met. The speech may mix Hindi and English (Hinglish) and there may be background noise.
 Write what he said as a clear, short note in English (translate Hindi parts). Keep names, company names, products, quantities, prices and numbers exactly as said. Do not add anything he did not say.
 Today is ${todayStr}. If he says when to follow up (a date, a day, "next week", "after Diwali" etc.), give that date as followUp in YYYY-MM-DD; otherwise "". If he says the lead is hot, warm or cold (in any language), give interest as "Hot", "Warm" or "Cold"; otherwise "".
 Reply with ONLY JSON: {"note":"","followUp":"","interest":""}. If nothing understandable was said, note is "".`;

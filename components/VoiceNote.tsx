@@ -14,8 +14,13 @@ type SR = {
   start(): void; stop(): void; abort(): void;
 };
 
+// iPhone/iPad: Safari's built-in dictation is unreliable in web pages (often silent, or blocked when
+// Siri & Dictation is off), so always use Smart voice there.
+const isIOS = () => typeof navigator !== "undefined" &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
 const getSR = (): (new () => SR) | null => {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || isIOS()) return null;
   const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 };
@@ -63,7 +68,7 @@ export default function VoiceNote({ onResult }: { onResult: (r: VoiceResult) => 
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
-    let finalText = "", conf = 0, n = 0, failed = false;
+    let finalText = "", lastInterim = "", conf = 0, n = 0, failed = false;
     rec.onresult = (e) => {
       let interim = "";
       finalText = ""; conf = 0; n = 0;
@@ -72,12 +77,17 @@ export default function VoiceNote({ onResult }: { onResult: (r: VoiceResult) => 
         if (r.isFinal) { finalText += r[0].transcript + " "; if (r[0].confidence > 0) { conf += r[0].confidence; n++; } }
         else interim += r[0].transcript;
       }
+      lastInterim = interim;
       setLive((finalText + interim).trim());
     };
     rec.onerror = (e) => {
       failed = true;
       if (e.error === "no-speech") setMsg("Didn't hear anything. Tap the mic and speak again.");
-      else if (e.error === "not-allowed" || e.error === "service-not-allowed") setMsg("Microphone is blocked. Allow it in your browser settings, or use the keyboard mic.");
+      else if (e.error === "not-allowed") setMsg("Microphone is blocked. Allow it in your browser settings, or use the keyboard mic.");
+      else if (e.error === "service-not-allowed" || e.error === "audio-capture" || e.error === "network") {
+        setMsg("Phone dictation isn't available here. Tick Hindi / Hinglish to use Smart voice.");
+        logError("voice: phone dictation", e.error);
+      }
       else if (e.error === "aborted") setMsg("");
       else {
         setMsg("Phone dictation didn't work here — try Smart voice.");
@@ -88,7 +98,7 @@ export default function VoiceNote({ onResult }: { onResult: (r: VoiceResult) => 
     rec.onend = () => {
       recRef.current = null;
       if (failed) return;
-      const text = finalText.trim();
+      const text = (finalText || lastInterim).trim(); // some phones never mark the words as final
       const avg = n ? conf / n : 1;
       const unclear = !text || /[ऀ-ॿ]/.test(text) || avg < 0.6;
       if (!text) { setMode("idle"); setMsg("Didn't catch that. Tap the mic and speak again."); return; }

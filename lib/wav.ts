@@ -9,9 +9,19 @@ export class WavRecorder {
   private rate = 44100;
 
   async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    // iPhone: the audio engine must be created and resumed right inside the tap, before waiting for
+    // microphone permission, or it stays paused and records silence.
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new AC();
+    const resumed = this.ctx.resume().catch(() => {});
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      void this.ctx.close().catch(() => {});
+      throw e;
+    }
+    await resumed;
+    if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
     this.rate = this.ctx.sampleRate;
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.node = this.ctx.createScriptProcessor(4096, 1, 1);

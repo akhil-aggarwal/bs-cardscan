@@ -2,10 +2,12 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { logError } from "@/lib/log";
-import { effectiveEx, exName, lastVisit, waLink } from "@/lib/leads";
+import { effectiveEx, exName, lastVisit, waLink, sendsPdfAfter } from "@/lib/leads";
+import { setPdfNext } from "@/lib/nudge";
 import { compress, type QueueItem } from "@/lib/queue";
 import { newLeadId, useApp } from "@/components/AppProvider";
 import { useQueue } from "@/components/QueueProvider";
+import CameraSheet from "@/components/CameraSheet";
 import Shell from "@/components/Shell";
 import { IconLoader } from "@/components/Loader";
 import ReviewSheet from "@/components/ReviewSheet";
@@ -46,6 +48,8 @@ export default function ScanPage() {
   const [open, setOpen] = useState<string | null>(null); // queue id, or "manual"
   const { canShare, share } = useFileShare(settings);
   const inputs = useRef<HTMLInputElement[]>([]);
+  const [cam, setCam] = useState(false); // built-in camera open
+  const [camFail, setCamFail] = useState(""); // why the built-in camera can't be used on this phone
 
   const pick = (side: Side, f: File | null) => {
     setFiles((p) => ({ ...p, [side]: f }));
@@ -64,26 +68,31 @@ export default function ScanPage() {
   const queued = q.items.length;
   const full = limits.cardLimit !== null && leads.length + queued >= limits.cardLimit;
 
-  async function addCard() {
-    const f = files.front || files.back;
-    if (!f) return;
-    if (full) { setMsg({ t: `You've reached your limit of ${limits.cardLimit} cards for this test. Ask Akhil if you need more.`, err: true }); return; }
-    setAdding(true);
+  /** Puts one card (front, optional back) in the reading queue. Used by the tiles and the built-in camera. */
+  async function addFiles(fr: File | null, bk: File | null): Promise<boolean> {
+    const f = fr || bk;
+    if (!f) return false;
+    if (full) { setMsg({ t: `You've reached your limit of ${limits.cardLimit} cards for this test. Ask Akhil if you need more.`, err: true }); return false; }
     try {
       // ~150 KB per side: sharp enough to read and check, small enough that Firebase's free 1 GB holds thousands of cards
       const front = await compress(f, 1280, 150_000);
-      const back = files.front && files.back ? await compress(files.back, 1280, 150_000) : "";
+      const back = fr && bk ? await compress(bk, 1280, 150_000) : "";
       const thumb = await compress(f, 360, 25_000);
       await q.add({ id: newLeadId(), createdAt: Date.now(), ex, front, back, thumb });
-      clearTiles();
       const n = q.items.length + 1;
       setMsg({ t: navigator.onLine ? `Card added (${n} in queue). Reading in the background — take the next card.` : `Card saved on this phone (${n} in queue). It will be read when you're back online.` });
+      return true;
     } catch (e) {
       logError("adding card to queue", e);
       setMsg({ t: "Couldn't save that photo on the phone. Try again, or free up some storage.", err: true });
-    } finally {
-      setAdding(false);
+      return false;
     }
+  }
+
+  async function addCard() {
+    setAdding(true);
+    if (await addFiles(files.front, files.back)) clearTiles();
+    setAdding(false);
   }
 
   const sorted = [...q.items].sort((a, b) => {
@@ -95,6 +104,7 @@ export default function ScanPage() {
 
   return (
     <Shell>
+      {cam && <CameraSheet queued={q.items.length} onCard={addFiles} onClose={() => setCam(false)} onFail={(why) => { setCam(false); setCamFail(why); }} />}
       <main className="wrap two">
         <section>
           <h2>Scan visiting cards</h2>
@@ -115,9 +125,11 @@ export default function ScanPage() {
                 ) : (
                   <div className="tile-in">
                     <b>{side === "front" ? "Front of card" : "Back (optional)"}</b>
-                    <label className="tbtn"><CamIcon /> Camera
-                      <input ref={(el) => { if (el) inputs.current[i * 2] = el; }} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFiles(side, e.target.files)} />
-                    </label>
+                    {side === "front" && !camFail
+                      ? <button type="button" className="tbtn" disabled={full} onClick={() => setCam(true)}><CamIcon /> Camera</button>
+                      : <label className="tbtn"><CamIcon /> {side === "front" ? "Phone camera" : "Camera"}
+                          <input ref={(el) => { if (el) inputs.current[i * 2] = el; }} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFiles(side, e.target.files)} />
+                        </label>}
                     <label className="tbtn"><GalIcon /> Gallery
                       <input ref={(el) => { if (el) inputs.current[i * 2 + 1] = el; }} type="file" accept="image/*" multiple={side === "front"} hidden onChange={(e) => onFiles(side, e.target.files)} />
                     </label>
@@ -126,6 +138,9 @@ export default function ScanPage() {
               </div>
             ))}
           </div>
+          {camFail
+            ? <p className="status err">{camFail}</p>
+            : <p className="m camalt">Camera opens inside MelaMemo. Problem? <label className="linkbtn">use the phone camera<input type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFiles("front", e.target.files)} /></label></p>}
           <div className="row">
             <button className="btn pri" disabled={adding || full || !(files.front || files.back)} onClick={addCard}>
               {adding ? <><span className="spin" /> Saving…</> : "Add card → next"}
@@ -168,7 +183,7 @@ export default function ScanPage() {
           <h2>Recent cards</h2>
           {!leads.length && <div className="empty">{loading ? "Loading your cards…" : "No saved cards yet."}</div>}
           {leads.slice(0, 5).map((l) => {
-            const wl = waLink(l, settings);
+            const wl = waLink(l, settings, canShare);
             const lv = lastVisit(l, settings);
             return (
               <div className="lead" key={l.id}>
@@ -180,7 +195,10 @@ export default function ScanPage() {
                   <div className="m">{lv.label}{lv.more ? ` (+${lv.more} earlier)` : ""}{l.waSent ? " · WhatsApp sent" : ""}</div>
                 </div>
                 <div className="acts">
-                  {wl && <a className="btn wa" href={wl} target="_blank" rel="noopener noreferrer" onClick={() => !l.waSent && void patchLead(l.id, { waSent: Date.now(), stage: l.stage === "New" ? "Contacted" : l.stage })}>WhatsApp</a>}
+                  {wl && <a className="btn wa" href={wl} target="_blank" rel="noopener noreferrer" onClick={() => {
+                    if (sendsPdfAfter(l.kind, settings, canShare)) setPdfNext({ id: l.id, name: l.name.trim(), company: l.company.trim() });
+                    if (!l.waSent) void patchLead(l.id, { waSent: Date.now(), stage: l.stage === "New" ? "Contacted" : l.stage });
+                  }}>WhatsApp</a>}
                   {canShare && l.kind === "Buyer" && <button className="btn wa-out" onClick={() => void share(l).then((ok) => { if (ok && !l.waSent) void patchLead(l.id, { waSent: Date.now(), stage: l.stage === "New" ? "Contacted" : l.stage }); })}>Send PDF</button>}
                   <Link className="btn" href={`/dashboard?edit=${encodeURIComponent(l.id)}`}>Edit</Link>
                 </div>

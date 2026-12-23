@@ -48,12 +48,23 @@ export function useFileShare(settings: Settings) {
   async function share(l: Pick<Lead | LeadFields, "name" | "company">): Promise<boolean> {
     if (!canShare) return false;
     try {
-      await navigator.share({ files, text: buildMessage(l, { ...settings, attachments: [] }) });
+      await navigator.share({ files, text: buildMessage(l, settings, false) });
       return true;
     } catch {
       return false; // cancelled
     }
   }
 
-  return { canShare, share };
+  /** Shares only the catalogue file(s), e.g. right after the WhatsApp message. Returns true if shared. */
+  async function shareFiles(): Promise<boolean> {
+    if (!canShare) return false;
+    try {
+      await navigator.share({ files });
+      return true;
+    } catch {
+      return false; // cancelled
+    }
+  }
+
+  return { canShare, share, shareFiles };
 }

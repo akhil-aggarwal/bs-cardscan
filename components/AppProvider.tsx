@@ -5,6 +5,7 @@ import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, signOut, type User,
 } from "firebase/auth";
 import { deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc } from "firebase/firestore";
+import AppUpdates from "./AppUpdates";
 import QueueProvider from "./QueueProvider";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import { asLead, asSettings, correctedFields, DEFAULT_SETTINGS, NO_DETAILS, templatesFromMe, type Lead, type MyDetails, type Settings } from "@/lib/leads";
@@ -302,7 +303,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   if (access !== "ok" || !value) return <NotInvited email={email} error={access === "error"} />;
   if (!owner && profile === undefined) return <SplashLoader />;
   if (!owner && !profile?.consentAt) return <Welcome uid={uid} email={email} defaultName={user.displayName || ""} keepPhotos={control.friendPhotos} />;
-  return <AppCtx.Provider value={value}><QueueProvider>{children}</QueueProvider></AppCtx.Provider>;
+  return <AppCtx.Provider value={value}><QueueProvider>{children}<AppUpdates /></QueueProvider></AppCtx.Provider>;
 }
 
 function Login() {
@@ -316,20 +317,27 @@ function Login() {
     setErr(
       code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")
         ? "Email or password is wrong."
-        : code.includes("popup")
+        : code.includes("popup-closed") || code.includes("cancelled-popup")
           ? "Google sign-in was closed. Try again."
+          : code.includes("popup-blocked") || code.includes("operation-not-supported") || code.includes("web-storage") || code.includes("disallowed")
+            ? "Google sign-in can't open here. Open melamemo.vercel.app in Safari (iPhone) or Chrome (Android)."
           : "Could not sign in. Check your internet and try again.",
     );
     setBusy(false);
   };
   // Where we are: iPhone/iPad, opened from the home screen, and whether sign-in pages are served from this domain.
   const env = useMemo(() => {
-    if (typeof window === "undefined") return { ios: false, standalone: false, sameDomain: false };
+    if (typeof window === "undefined") return { ios: false, standalone: false, sameDomain: false, inApp: "" };
     const nav = navigator as Navigator & { standalone?: boolean };
     const ios = /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
     const standalone = window.matchMedia?.("(display-mode: standalone)").matches || nav.standalone === true;
     const sameDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN === window.location.host;
-    return { ios, standalone, sameDomain };
+    // Apps that open links in their own built-in browser, where Google blocks sign-in.
+    const ua = nav.userAgent;
+    const inApp = /WhatsApp/i.test(ua) ? "WhatsApp" : /Instagram/i.test(ua) ? "Instagram" : /FBAN|FBAV|FB_IAB/.test(ua) ? "Facebook"
+      : /LinkedInApp/i.test(ua) ? "LinkedIn" : /Snapchat/i.test(ua) ? "Snapchat" : /GSA\//.test(ua) ? "the Google app"
+        : /; wv\)/.test(ua) ? "this app" : "";
+    return { ios, standalone, sameDomain, inApp };
   }, []);
   const useRedirect = env.sameDomain && (env.ios || env.standalone);
   // Finish a redirect sign-in (and show its error, if any) when we come back to the app.
@@ -354,11 +362,13 @@ function Login() {
         <div className="brandmark">MelaMemo</div>
         <h1>Sign in</h1>
         <p className="muted">Your cards are private to your account. <a href="/privacy">Privacy policy</a></p>
-        <button type="button" className="btn" disabled={busy} onClick={google}>
-          Continue with Google
-        </button>
-        {env.ios && env.standalone && !env.sameDomain && (
-          <p className="status">On iPhone, open this link in Safari to sign in with Google.</p>
+        {env.inApp ? <OpenInBrowser where={env.inApp} ios={env.ios} /> : (
+          <button type="button" className="btn" disabled={busy} onClick={google}>
+            Continue with Google
+          </button>
+        )}
+        {!env.inApp && env.ios && env.standalone && !env.sameDomain && (
+          <p className="status">Google sign-in doesn&apos;t work from the Home Screen icon yet. Open melamemo.vercel.app in Safari and sign in there.</p>
         )}
         <p className="or">or</p>
         <label className="f">Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
@@ -366,6 +376,27 @@ function Login() {
         <button className="btn pri" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         {err && <p className="status err">{err}</p>}
       </form>
+    </div>
+  );
+}
+
+/** Shown inside WhatsApp/Instagram etc., where Google refuses to sign in. */
+function OpenInBrowser({ where, ios }: { where: string; ios: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const url = typeof window !== "undefined" ? window.location.origin + "/" : "https://melamemo.vercel.app/";
+  const host = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const open = ios ? `x-safari-${url}` : `intent://${host}/#Intent;scheme=https;package=com.android.chrome;end`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
+  };
+  return (
+    <div className="inapp">
+      <p><b>You&apos;re inside {where}.</b> Google sign-in doesn&apos;t work in {where}&apos;s built-in browser.</p>
+      <a className="btn pri" href={open}>{ios ? "Open in Safari" : "Open in Chrome"}</a>
+      <button type="button" className="btn" onClick={copy}>{copied ? "Link copied ✓" : "Copy link"}</button>
+      <p className="m">{ios
+        ? "If nothing happens: tap ⋯ or the Share icon, then Open in Safari. Or copy the link and paste it in Safari."
+        : "If nothing happens: tap ⋮, then Open in Chrome. Or copy the link and paste it in Chrome."}</p>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { emptyLead, exName, findDuplicate, fmtDay, mergeInto, sameCompany, waLink, waNumber, type Lead, type LeadFields as Fields } from "@/lib/leads";
+import { emptyLead, exName, findDuplicate, fmtDay, mergeInto, sameCompany, waLink, waNumber, type Lead, type LeadFields as Fields, sendsPdfAfter } from "@/lib/leads";
+import { setPdfNext } from "@/lib/nudge";
 import type { QueueItem } from "@/lib/queue";
 import { newLeadId, useApp } from "./AppProvider";
 import { useQueue } from "./QueueProvider";
@@ -34,7 +35,7 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
 
   const dup = useMemo(() => (forceNew ? null : findDuplicate(form, leads)), [form, leads, forceNew]);
   const colleagues = useMemo(() => sameCompany(form.company, leads, dup?.lead.id), [form.company, leads, dup]);
-  const link = waLink(form, settings);
+  const link = waLink(form, settings, canShare);
   const failed = item?.status === "failed";
 
   const valid = () => {
@@ -121,7 +122,11 @@ export default function ReviewSheet({ item, ex, onClose, onSaved }: {
             <LeadFields value={form} onChange={(v) => { setForm(v); setErr(""); }} settings={settings} />
             <div className="row">
               <a className="btn wa" href={link || undefined} aria-disabled={!link} target="_blank" rel="noopener noreferrer"
-                onClick={(e) => { if (!link || !valid()) { e.preventDefault(); return; } save(true); }}>
+                onClick={(e) => {
+                  if (!link || !valid()) { e.preventDefault(); return; }
+                  if (sendsPdfAfter(form.kind, settings, canShare)) setPdfNext({ id: "", name: form.name.trim(), company: form.company.trim() });
+                  save(true);
+                }}>
                 {dup ? "Update & WhatsApp" : "Save & WhatsApp"}
               </a>
               {canShare && form.kind !== "Vendor" && (

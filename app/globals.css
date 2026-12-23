@@ -289,3 +289,67 @@ tr.chg td{background:#fff1c9;color:#5c3d00}
 .chips button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--cohi);border-color:var(--cohi)}
 .prog i{background:linear-gradient(90deg,var(--cohi),var(--gold))}
 .exrow.check{display:flex;align-items:flex-start;text-align:left;gap:12px}
+.inapp{border:1px solid #f0d58a;background:#fff8e1;border-radius:12px;padding:12px;display:grid;gap:8px}.inapp p{margin:0}.inapp .btn{text-align:center;text-decoration:none}
+
+/* --- catalogue follow-up bar --- */
+.pdfnudge{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#fff8e1;border-bottom:1px solid #f0d58a;padding:10px 16px}
+.pdfnudge-t{display:flex;flex-direction:column;font-size:14px;line-height:1.35}.pdfnudge-t span{color:var(--mut)}
+.pdfnudge-a{display:flex;gap:8px}.pdfnudge .btn{padding:8px 12px}
+.opts{display:grid;gap:8px;margin:10px 0 14px}
+/* --- my visiting card --- */
+.tbar{align-items:center}
+.me-av{flex:none;width:44px;height:44px;border-radius:50%;background:#fff;color:var(--co);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;text-decoration:none;margin-right:10px;position:relative;box-shadow:0 0 0 2px rgba(255,255,255,.55)}
+.me-av img{width:100%;height:100%;object-fit:contain;border-radius:50%;background:#fff;padding:3px}
+.me-av i{position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1d1400;font-style:normal;font-size:9px;font-weight:800;padding:1px 5px;border-radius:8px;letter-spacing:.3px}
+.tbar h1{flex:1;min-width:0}
+.cardpage .cardbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 12px}
+.cardpage .cardbar h2{margin:0}
+.vcard{width:100%;height:auto;aspect-ratio:1050/600;border-radius:14px;box-shadow:0 6px 22px rgba(0,0,0,.16);background:#fff;display:block}
+.cardpage.show{min-height:100vh;background:#eef3f0;padding-top:12px}
+.cardqr{display:flex;gap:14px;align-items:center;background:#fff;border-radius:14px;padding:12px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.cardqr img{width:132px;height:132px;flex:none}
+.cardqr p{margin:0;line-height:1.4}
+.center-t{text-align:center}
+.cardform{display:grid;gap:10px;margin:14px 0}
+.logo-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.logo-prev{width:64px;height:64px;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff}
+.logo-prev.empty{display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px}
+.swatches{display:flex;gap:10px;margin-top:6px}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw.on{box-shadow:0 0 0 3px var(--gold)}
+@media (orientation:landscape) and (max-height:520px){.cardpage.show .vcard{max-height:86vh;width:auto;margin:0 auto}.cardpage.show .cardqr{display:none}}
+
+/* --- built-in camera --- */
+.cam{position:fixed;inset:0;z-index:60;background:#000;color:#fff;display:flex;flex-direction:column}
+.cam-top,.cam-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;gap:8px}
+.cam-top b{font-size:16px}
+.cam-btn{min-width:74px;background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:20px;padding:8px 12px;font:inherit;font-size:14px;line-height:1.15;text-align:center}
+.cam-btn.ghost{background:none}
+.cam-btn[aria-pressed=true]{background:var(--gold);color:#1d1400}
+.cam-view{position:relative;flex:1;overflow:hidden;touch-action:manipulation}
+.cam-view video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-frame{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.cam-frame span{display:block;background:transparent;width:88%;aspect-ratio:1.75;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.38)}
+.cam-focus{position:absolute;width:70px;height:70px;margin:-35px 0 0 -35px;border:2px solid var(--gold);border-radius:50%;pointer-events:none;animation:camf .9s ease-out forwards}
+@keyframes camf{0%{transform:scale(1.4);opacity:1}100%{transform:scale(1);opacity:0}}
+.cam-thumb{position:absolute;left:10px;bottom:10px;width:88px;border-radius:8px;border:2px solid #fff}
+.cam-msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:20px;margin:0;background:rgba(0,0,0,.55)}
+.cam-msg p{margin:0}
+.cam-toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(15,110,80,.95);padding:8px 14px;border-radius:20px;margin:0;font-size:14px;white-space:nowrap}
+.cam-hint{margin:0;padding:8px 16px 0;text-align:center;font-size:14px;color:#ddd}
+.cam-shutter{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center}
+.cam-shutter:active{background:#fff}
+.cam-shutter:disabled{opacity:.5}
+.cam-check{position:absolute;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+.cam-check img{max-width:100%;max-height:55vh;border-radius:10px}
+.cam-check p{margin:0}
+.camalt{margin:6px 0 0}
+
+/* --- updates --- */
+.updbar{position:fixed;left:12px;right:12px;bottom:14px;z-index:8;display:flex;gap:10px;align-items:center;justify-content:space-between;background:#123c2f;color:#fff;border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:14px}
+.updbar .btn{background:var(--gold);border-color:var(--gold);color:#1d1400;font-weight:700;padding:8px 12px}
+.whatsnew h2{margin-top:0}
+.wn{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.wn:last-of-type{border-bottom:0}
+.wn-i{font-size:26px;line-height:1;width:34px;flex:none;text-align:center}
+.wn p{margin:4px 0}
